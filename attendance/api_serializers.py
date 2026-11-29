@@ -13,12 +13,30 @@ class PunchLogSerializer(serializers.ModelSerializer):
     worker_name = serializers.CharField(source='worker.worker_name', read_only=True, default=None)
     source_display = serializers.CharField(source='get_source_display', read_only=True)
     created_by_name = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()            # what it counts as now (worked out, or set by hand)
+    role_display = serializers.SerializerMethodField()
+    role_set = serializers.CharField(source='role', read_only=True)       # only what a person set ('' = automatic)
+    shift = serializers.SerializerMethodField()
 
     class Meta:
         model = PunchLog
         fields = ['id', 'worker', 'worker_name', 'emp_code', 'punched_at', 'source', 'source_display', 'device',
-                  'note', 'created', 'created_by_name']
+                  'note', 'created', 'created_by_name', 'role', 'role_display', 'role_set', 'ignored', 'shift']
         read_only_fields = fields
+
+    # What the punch is in its day (In, Out, Break On, Break Off, Undefined) and the day's shift: worked out
+    # for a whole page by services.classify_punches and passed in the context; blank when it was not.
+    def _kind(self, obj):
+        return self.context.get('roles', {}).get(obj.pk, {})
+
+    def get_role(self, obj):
+        return self._kind(obj).get('role', '')
+
+    def get_role_display(self, obj):
+        return self._kind(obj).get('role_display', '')
+
+    def get_shift(self, obj):
+        return self._kind(obj).get('shift', '')
 
     def get_created_by_name(self, obj):
         user = obj.created_by

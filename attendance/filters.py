@@ -12,7 +12,7 @@ class PunchFilter(django_filters.FilterSet):
 
     class Meta:
         model = PunchLog
-        fields = ['worker', 'emp_code', 'source']
+        fields = ['worker', 'emp_code', 'source', 'ignored']
 
     def filter_unmatched(self, qs, name, value):
         return qs.filter(worker__isnull=bool(value))

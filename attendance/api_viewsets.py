@@ -54,6 +54,13 @@ class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
     serializer_class = PunchLogSerializer
     filterset_class = PunchFilter
 
+    def list(self, request, *args, **kwargs):
+        page = self.paginate_queryset(self.filter_queryset(self.get_queryset()))
+        items = list(page if page is not None else self.filter_queryset(self.get_queryset()))
+        context = {**self.get_serializer_context(), 'roles': services.classify_punches(items)}
+        data = self.get_serializer(items, many=True, context=context).data
+        return self.get_paginated_response(data) if page is not None else Response(data)
+
     def create(self, request, *args, **kwargs):
         form = PunchCreateSerializer(data=request.data)
         form.is_valid(raise_exception=True)
@@ -63,14 +70,38 @@ class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
             raise ValidationError({'punched_at': 'This punch is already recorded.'})
         punch = PunchLog.objects.create(worker=worker, emp_code=code, punched_at=when, source='manual',
                                         note=form.validated_data['note'], created_by=request.user)
-        services.rebuild_days(worker, when.date() - timedelta(days=1), when.date())
+        services.rebuild_since(worker, when.date())                # a punch can regroup the sessions after it
         return Response(PunchLogSerializer(punch).data, status=http.HTTP_201_CREATED)
 
     def perform_destroy(self, instance):
-        worker, day = instance.worker, instance.punched_at.date()
-        instance.delete()
-        if worker is not None:
-            services.rebuild_days(worker, day - timedelta(days=1), day)
+        """"Deleting" a punch leaves it out of the calculation only. It stays in the log, greyed out, so it
+        can be brought back, and a sync that fetches it again finds it there and does not add it back. The
+        person's days are worked out again from that day onwards."""
+        services.change_punch(instance, self.request.user, ignored=True)
+
+    @action(detail=True, methods=['post'])
+    def restore(self, request, pk=None):
+        """Bring a deleted punch back into the calculation."""
+        punch = self.get_object()
+        services.change_punch(punch, request.user, ignored=False)
+        return Response(PunchLogSerializer(punch, context=self._roles_context([punch])).data)
+
+    @action(detail=True, methods=['post'], url_path='set-role')
+    def set_role(self, request, pk=None):
+        """Say what a punch counts as: {"role": "in" | "out" | "break_on" | "break_off" | "other"}, or ""
+        to let the day decide. The person's days are worked out again from that day onwards."""
+        punch = self.get_object()
+        role = request.data.get('role')
+        if not isinstance(role, str):
+            raise ValidationError({'role': 'Choose In, Out, Break On, Break Off or Undefined.'})
+        try:
+            services.change_punch(punch, request.user, role=role)
+        except services.AttendanceError as error:
+            raise ValidationError({'role': str(error)})
+        return Response(PunchLogSerializer(punch, context=self._roles_context([punch])).data)
+
+    def _roles_context(self, punches):
+        return {**self.get_serializer_context(), 'roles': services.classify_punches(punches)}
 
     @action(detail=False, methods=['post'])
     def bulk(self, request):
@@ -204,13 +235,19 @@ class AttendanceDayViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mix
         """The month grid: a status for every worker and day, and each worker's totals."""
         year, month, sheet = self._month_rows(request)
         first, last = services.month_range(year, month)
+        # every punch of each worker's days (the "?" of a day shows them all), keyed by day of the month
+        logs_by_worker = {entry['worker'].pk: {d.day: ps for d, ps in
+                                               services.punches_by_session_day(entry['worker'], first, last).items()}
+                          for entry in sheet if entry['days']}
         return Response({
             'month': f'{year}-{month:02d}', 'days_in_month': last.day,
             'rows': [{
                 'worker': entry['worker'].pk, 'worker_name': entry['worker'].worker_name,
                 'emp_code': entry['worker'].emp_code or '',
                 'days': {str(d): {'id': r.id, 'status': r.status, 'worked_minutes': r.worked_minutes,
-                                  'is_manual': r.is_manual} for d, r in entry['days'].items()},
+                                  'is_manual': r.is_manual,
+                                  'punches': [p.punched_at.isoformat() for p in logs_by_worker.get(entry['worker'].pk, {}).get(d, [])]}
+                         for d, r in entry['days'].items()},
                 'counts': entry['counts'], 'worked_text': hours_text(entry['worked_minutes']),
                 'overtime_text': hours_text(entry['overtime_minutes']), 'paid_days': entry['paid_days'],
             } for entry in sheet],

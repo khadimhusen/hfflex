@@ -91,10 +91,12 @@ class Command(BaseCommand):
         now = datetime.now().replace(microsecond=0)
         today = now.date()
         first_day = today - timedelta(days=days)
+        # Workers who have real punches are left out: demo punches would run into their real days.
+        real = PunchLog.objects.exclude(device=DEVICE).exclude(worker__isnull=True).values('worker_id')
         workers = list(Worker.objects.filter(is_active=True).exclude(emp_code__isnull=True).exclude(emp_code='')
-                       .order_by('worker_name'))
+                       .exclude(pk__in=real).order_by('worker_name'))
         if not workers:
-            raise CommandError('There are no active workers with an employee code to make attendance for.')
+            raise CommandError('There are no active workers with an employee code and no real punches to make attendance for.')
 
         people = {w.pk: self.personality(rng) for w in workers}
         for worker in workers:                    # a worker's own shift wins; the rest are given one (left in place by --clear)

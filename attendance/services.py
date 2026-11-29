@@ -198,12 +198,15 @@ def shifts_on(day):
     return rows
 
 
-def _rebuild_since(worker, start):
-    """Work a worker's days out again from a date to today (the days after an entry took the shift of
-    the last one before them, so a change reaches forward). A day earlier, for a 3rd-shift punch the
-    evening before. Nothing is read past today: there are no punches yet."""
-    today = date_type.today()
-    return rebuild_days(worker, start - timedelta(days=1), max(today, start)) if start <= today else 0
+def rebuild_since(worker, start):
+    """Work a worker's days out again from a date onwards, to today or their last punch if that is
+    later. Something that changes at one date can change every day after it (the days after a shift
+    entry take its shift; the sessions after a removed punch regroup), so a change is followed
+    forward, not just the day it happened on. Starts a day earlier, for a 3rd-shift punch the evening
+    before. Days corrected by hand are left alone. Returns how many day rows changed."""
+    latest = PunchLog.objects.filter(worker=worker).aggregate(last=Max('punched_at'))['last']
+    end = max(date_type.today(), start, latest.date() if latest else start)
+    return rebuild_days(worker, start - timedelta(days=1), end)
 
 
 def _kept(old, from_date, to_date):
@@ -259,7 +262,7 @@ def assign_shift(workers, from_date, to_date, shift, user=None):
             old.from_date, old.to_date = parts[0]
             old.save()
         ShiftAssignment.objects.create(worker=worker, from_date=from_date, to_date=to_date, shift=shift, edited_by=user)
-        changed += _rebuild_since(worker, earliest)
+        changed += rebuild_since(worker, earliest)
     return changed
 
 
@@ -268,7 +271,7 @@ def remove_assignment(entry):
     """Take an entry away; its days fall back to the entry before them. Returns how many day rows changed."""
     worker, start = entry.worker, entry.from_date
     entry.delete()
-    return _rebuild_since(worker, start)
+    return rebuild_since(worker, start)
 
 
 def session_day(first, shift_on):
@@ -293,25 +296,69 @@ def standard_minutes(shift):
     return shifts.scheduled_minutes(shift) or rules.STANDARD_DAY_MINUTES
 
 
-def summarise(session, shift=''):
+ROLE_KEYS = ('in', 'out', 'break_on', 'break_off')           # what a person can set a punch to (besides 'other')
+
+
+def assign_roles(session, overrides=None):
+    """What each punch of one work session counts as. The rule: the first is In, the last is Out, and
+    with four or more the 2nd and 3rd are Break On and Break Off; the rest are Undefined ('other').
+    overrides ({time: role}) are punches a person set by hand: they keep that role, and the others are
+    worked out around them. Returns the in, out, break_on and break_off times (None when there is none),
+    'roles' for every time, and 'break_problem': a break that is half there, backwards, or a missing
+    third punch -- the day needs a person to look at it."""
+    overrides = overrides or {}
+
+    def chosen(role, latest=False):
+        found = [t for t in session if overrides.get(t) == role]
+        return (max(found) if latest else min(found)) if found else None
+
+    free = [t for t in session if t not in overrides]
+    in_t = chosen('in') or (free[0] if free else session[0])
+    free_after = [t for t in free if t != in_t]
+    out_t = chosen('out', latest=True) or (free_after[-1] if free_after else None)
+    if out_t is not None and out_t <= in_t:                  # choices that contradict: no out
+        out_t = None
+    bon, boff = chosen('break_on'), chosen('break_off', latest=True)
+    explicit_break = bon is not None or boff is not None
+    between = [t for t in free if in_t < t and (out_t is None or t < out_t)]
+    if not explicit_break and len(session) >= 4 and len(between) >= 2:
+        bon, boff = between[0], between[1]
+    problem = (bon is None) != (boff is None) or (bon is not None and boff <= bon)
+    if not explicit_break and len(session) == 3 and out_t is not None and len(between) == 1:
+        problem = True                                       # in, ONE middle punch, out
+    roles = {t: 'other' for t in session}
+    roles[in_t] = 'in'
+    for when, role in ((out_t, 'out'), (bon, 'break_on'), (boff, 'break_off')):
+        if when is not None:
+            roles[when] = role
+    return {'in': in_t, 'out': out_t, 'break_on': bon, 'break_off': boff, 'roles': roles,
+            'break_problem': problem, 'explicit_break': explicit_break}
+
+
+def summarise(session, shift='', overrides=None):
     """One session of punch times -> the fields of the day row.
-    shift is the worker's own shift, when they have one; without it the shift is guessed."""
-    first, last = session[0], session[-1]
-    gross = int((last - first).total_seconds() // 60)
-    fields = {'shift': shift or shift_for(first), 'in_time': first, 'out_time': last if len(session) > 1 else None,
-              'worked_minutes': gross, 'overtime_minutes': 0, 'remarks': '',
+    shift is the worker's own shift, when they have one; without it the shift is guessed.
+    overrides are the punches a person set to In / Out / Break On / Break Off by hand."""
+    found = assign_roles(session, overrides)
+    first, last = found['in'], found['out']
+    fields = {'shift': shift or shift_for(first), 'in_time': first, 'out_time': last,
+              'worked_minutes': 0, 'overtime_minutes': 0, 'remarks': '',
               'break_start': None, 'break_end': None, 'break_minutes': 0}
+    if last is None:
+        fields.update(status=AttendanceDay.REVIEW, remarks='Only one punch: no out time')
+        return fields
+    gross = int((last - first).total_seconds() // 60)
     pause = 0
-    if len(session) >= 4:                      # in, break start, break end, ... out
-        fields['break_start'], fields['break_end'] = session[1], session[2]
-        pause = int((session[2] - session[1]).total_seconds() // 60)
+    if not found['break_problem'] and found['break_on'] is not None:
+        fields['break_start'], fields['break_end'] = found['break_on'], found['break_off']
+        pause = int((found['break_off'] - found['break_on']).total_seconds() // 60)
         fields['break_minutes'] = pause
     worked = max(0, gross - pause) if rules.DEDUCT_BREAK else gross
     fields['worked_minutes'] = worked
-    if len(session) == 1:
-        fields.update(status=AttendanceDay.REVIEW, worked_minutes=0, remarks='Only one punch: no out time')
-    elif len(session) == 3:
-        fields.update(status=AttendanceDay.REVIEW, remarks='Three punches: a break punch is missing')
+    if found['break_problem']:
+        remark = ('A break punch is missing: check the punches' if found['explicit_break']
+                  else 'Three punches: a break punch is missing')
+        fields.update(status=AttendanceDay.REVIEW, remarks=remark)
     elif pause > rules.LONG_BREAK_MINUTES:
         fields.update(status=AttendanceDay.REVIEW, remarks=f'Break of {pause // 60}:{pause % 60:02d}: check the punches')
     elif worked >= rules.FULL_DAY_MINUTES:
@@ -323,13 +370,22 @@ def summarise(session, shift=''):
     return fields
 
 
+def calculation_punches(worker, window_start, window_end):
+    """The punches a day is worked out from: those not left out ('deleted'), and not set to Undefined by
+    hand. Returns their times in order, and {time: role} for the ones a person set to In/Out/Break On/Off."""
+    rows = list(PunchLog.objects.filter(worker=worker, punched_at__gte=window_start, punched_at__lt=window_end,
+                                        ignored=False).order_by('punched_at').values_list('punched_at', 'role'))
+    times = [when for when, role in rows if role != 'other']
+    overrides = {when: role for when, role in rows if role in ROLE_KEYS}
+    return times, overrides
+
+
 def rebuild_days(worker, date_from, date_to):
     """Recalculate a worker's day rows between two dates from their punches.
     Rows corrected by hand are left alone; a row built from punches that no longer exist is removed."""
     window_start = datetime.combine(date_from - timedelta(days=1), time.min)
     window_end = datetime.combine(date_to + timedelta(days=2), time.min)
-    times = list(PunchLog.objects.filter(worker=worker, punched_at__gte=window_start, punched_at__lt=window_end)
-                 .order_by('punched_at').values_list('punched_at', flat=True))
+    times, overrides = calculation_punches(worker, window_start, window_end)
     shift_on = shift_lookup(worker, date_from, date_to)
     by_date = defaultdict(list)
     for session in _sessions(times):
@@ -343,7 +399,7 @@ def rebuild_days(worker, date_from, date_to):
         row = existing.get(day)
         if row is not None and row.is_manual:
             continue
-        fields = summarise(sorted(punches), shift_on(day))
+        fields = summarise(sorted(punches), shift_on(day), overrides)
         if row is None:
             AttendanceDay.objects.create(worker=worker, date=day, **fields)
         else:
@@ -444,13 +500,14 @@ def month_range(year, month):
 
 
 def punches_by_session_day(worker, date_from, date_to):
-    """Every raw punch of a worker (double taps included), filed under the day its work session
-    started -- so a night shift's morning out-punch sits with the evening it belongs to."""
+    """Every punch of a worker that counts (double taps included; the ones left out, 'deleted', are not),
+    filed under the day its work session started -- so a night shift's morning out-punch sits with the
+    evening it belongs to."""
     window_start = datetime.combine(date_from - timedelta(days=1), time.min)
     window_end = datetime.combine(date_to + timedelta(days=2), time.min)
-    punches = list(PunchLog.objects.filter(worker=worker, punched_at__gte=window_start, punched_at__lt=window_end)
-                   .order_by('punched_at', 'id'))
-    starts = [session[0] for session in _sessions([p.punched_at for p in punches])]
+    punches = list(PunchLog.objects.filter(worker=worker, punched_at__gte=window_start, punched_at__lt=window_end,
+                                           ignored=False).order_by('punched_at', 'id'))
+    starts = [session[0] for session in _sessions([p.punched_at for p in punches if p.role != 'other'])]
     shift_on = shift_lookup(worker, date_from, date_to)
     by_day, current = defaultdict(list), -1
     for punch in punches:
@@ -460,6 +517,74 @@ def punches_by_session_day(worker, date_from, date_to):
         if day and date_from <= day <= date_to:
             by_day[day].append(punch)
     return by_day
+
+
+ROLE_LABELS = {'in': 'In', 'out': 'Out', 'break_on': 'Break On', 'break_off': 'Break Off', 'other': 'Undefined',
+               'deleted': 'Deleted'}
+
+
+def classify_punches(punches):
+    """For a list of PunchLog rows: {punch id: {'role', 'role_display', 'shift', 'by_hand'}} -- what each
+    one counts as in its day (In, Out, Break On, Break Off, Undefined, or Deleted when it is left out of
+    the calculation), the shift of that day, and whether a person set the role. The sessions are worked
+    out from all of the worker's punches around these, so a page of the log still knows the punches
+    that are not on it, and it uses the same rule the day sheets do (assign_roles)."""
+    groups = defaultdict(list)
+    for punch in punches:
+        groups[('w', punch.worker_id) if punch.worker_id else ('c', punch.emp_code)].append(punch)
+    result = {}
+    for (kind, key), items in groups.items():
+        lo = min(p.punched_at for p in items) - timedelta(days=1)
+        hi = max(p.punched_at for p in items) + timedelta(days=1)
+        scope = PunchLog.objects.filter(punched_at__gte=lo, punched_at__lte=hi, ignored=False)
+        scope = scope.filter(worker_id=key) if kind == 'w' else scope.filter(worker__isnull=True, emp_code=key)
+        rows = list(scope.order_by('punched_at').values_list('punched_at', 'role'))
+        times = sorted({when for when, role in rows if role != 'other'})
+        overrides = {when: role for when, role in rows if role in ROLE_KEYS}
+        if kind == 'w':
+            shift_on = shift_lookup(items[0].worker, lo.date(), hi.date())
+        else:
+            shift_on = lambda day: ''
+        roles, shift_of, spans = {}, {}, []
+        for session in _sessions(times):
+            roles.update(assign_roles(session, overrides)['roles'])
+            shift = shift_on(session_day(session[0], shift_on)) or (shift_for(session[0]) if kind == 'w' else '')
+            shift_of.update({when: shift for when in session})
+            spans.append((session[0], shift))
+        for punch in items:
+            if punch.ignored:
+                role = 'deleted'
+            elif punch.role == 'other':
+                role = 'other'
+            else:
+                role = roles.get(punch.punched_at, 'other')                  # a double tap is in no session
+            shift = shift_of.get(punch.punched_at)
+            if shift is None:                          # left out or set to Undefined: the shift of the session it is in
+                inside = [s for start, s in spans if start <= punch.punched_at < start + rules.SESSION_SPAN]
+                if inside:
+                    shift = inside[-1]
+                else:
+                    shift = (shift_on(punch.punched_at.date()) or shift_for(punch.punched_at)) if kind == 'w' else ''
+            result[punch.pk] = {'role': role, 'role_display': ROLE_LABELS[role], 'shift': shift,
+                                'by_hand': bool(punch.role)}
+    return result
+
+
+@transaction.atomic
+def change_punch(punch, user, ignored=None, role=None):
+    """A person's correction of one punch, which stays as it came in: leave it out of the calculation
+    (ignored=True) or bring it back (False), and/or say what it counts as (role: In, Out, Break On,
+    Break Off, Undefined, or '' to let the day decide). The worker's days are then worked out again
+    from that day onwards. Returns how many day rows changed."""
+    if role is not None and role not in ROLE_KEYS + ('other', ''):
+        raise AttendanceError('Choose In, Out, Break On, Break Off or Undefined.')
+    if ignored is not None:
+        punch.ignored = bool(ignored)
+    if role is not None:
+        punch.role = role
+    punch.edited, punch.edited_by = datetime.now().replace(microsecond=0), user
+    punch.save(update_fields=['ignored', 'role', 'edited', 'edited_by'])
+    return rebuild_since(punch.worker, punch.punched_at.date()) if punch.worker_id else 0
 
 
 def person_month(worker, year, month):

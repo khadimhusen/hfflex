@@ -6,6 +6,9 @@ from employee.models import Worker
 from . import shifts
 
 
+ROLES = [('in', 'In'), ('out', 'Out'), ('break_on', 'Break On'), ('break_off', 'Break Off'), ('other', 'Undefined')]
+
+
 class PunchLog(models.Model):
     """One raw punch: somebody's card or finger on a reader (or a hand-entered one).
     Kept exactly as it came in. The day sheets are worked out from these."""
@@ -20,6 +23,13 @@ class PunchLog(models.Model):
     note = models.CharField(max_length=200, blank=True)
     created = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    # Corrections that leave the punch itself as it came in: it can be left out of the day's calculation
+    # ("deleted") and what it counts as (In, Out, Break On, Break Off, Undefined) can be set by hand.
+    # A punch left out is kept, so a sync that fetches it again finds it there and does not add it back.
+    ignored = models.BooleanField(default=False)
+    role = models.CharField(max_length=10, choices=ROLES, blank=True)       # blank: worked out from the day
+    edited = models.DateTimeField(null=True, blank=True)
+    edited_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
 
     class Meta:
         ordering = ['-punched_at', '-id']
