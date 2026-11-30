@@ -173,17 +173,24 @@ def unmatched_codes():
 
 # ---- punches -> days ------------------------------------------------------------
 
-def _sessions(times):
-    """Punch times (ascending) grouped into work sessions: a session is the punches within
-    SESSION_SPAN of its first one. A double tap is one punch."""
+def _sessions(times, overrides=None):
+    """Punch times (ascending) grouped into work sessions: a session is the punches within SESSION_SPAN
+    of its first one. A double tap is one punch. A punch a person set to Out ends its session (the next
+    punch starts a new one), and one set to In starts a session: what they say is where the day ends or
+    begins, whatever the clock would suggest."""
+    overrides = overrides or {}
     sessions = []
     for when in times:
-        if sessions and when - sessions[-1][-1] <= rules.DOUBLE_TAP:
+        if sessions and when - sessions[-1][-1] <= rules.DOUBLE_TAP and when not in overrides:
             continue
-        if sessions and when - sessions[-1][0] < rules.SESSION_SPAN:
-            sessions[-1].append(when)
-        else:
+        starts_new = (not sessions
+                      or when - sessions[-1][0] >= rules.SESSION_SPAN
+                      or overrides.get(sessions[-1][-1]) == 'out'
+                      or overrides.get(when) == 'in')
+        if starts_new:
             sessions.append([when])
+        else:
+            sessions[-1].append(when)
     return sessions
 
 
@@ -330,10 +337,11 @@ ROLE_KEYS = ('in', 'out', 'break_on', 'break_off')           # what a person can
 def assign_roles(session, overrides=None):
     """What each punch of one work session counts as. The rule: the first is In, the last is Out, and
     with four or more the 2nd and 3rd are Break On and Break Off; the rest are Undefined ('other').
-    overrides ({time: role}) are punches a person set by hand: they keep that role, and the others are
-    worked out around them. Returns the in, out, break_on and break_off times (None when there is none),
-    'roles' for every time, and 'break_problem': a break that is half there, backwards, or a missing
-    third punch -- the day needs a person to look at it."""
+    overrides ({time: role}) are punches a person set by hand: they always show as set, and the others
+    are worked out around them. A session that has only an Out (the In was never punched) has no In.
+    Returns the in, out, break_on and break_off times (None when there is none), 'roles' for every time,
+    and 'break_problem': a break that is half there, backwards, or a missing third punch -- the day needs
+    a person to look at it."""
     overrides = overrides or {}
 
     def chosen(role, latest=False):
@@ -341,23 +349,25 @@ def assign_roles(session, overrides=None):
         return (max(found) if latest else min(found)) if found else None
 
     free = [t for t in session if t not in overrides]
-    in_t = chosen('in') or (free[0] if free else session[0])
+    in_t = chosen('in') or (free[0] if free else None)
     free_after = [t for t in free if t != in_t]
     out_t = chosen('out', latest=True) or (free_after[-1] if free_after else None)
-    if out_t is not None and out_t <= in_t:                  # choices that contradict: no out
+    if out_t is not None and in_t is not None and out_t <= in_t:          # choices that contradict: no out
         out_t = None
     bon, boff = chosen('break_on'), chosen('break_off', latest=True)
     explicit_break = bon is not None or boff is not None
-    between = [t for t in free if in_t < t and (out_t is None or t < out_t)]
+    between = [t for t in free if (in_t is None or in_t < t) and (out_t is None or t < out_t)]
     if not explicit_break and len(session) >= 4 and len(between) >= 2:
         bon, boff = between[0], between[1]
     problem = (bon is None) != (boff is None) or (bon is not None and boff <= bon)
     if not explicit_break and len(session) == 3 and out_t is not None and len(between) == 1:
         problem = True                                       # in, ONE middle punch, out
     roles = {t: 'other' for t in session}
-    roles[in_t] = 'in'
-    for when, role in ((out_t, 'out'), (bon, 'break_on'), (boff, 'break_off')):
+    for when, role in ((in_t, 'in'), (out_t, 'out'), (bon, 'break_on'), (boff, 'break_off')):
         if when is not None:
+            roles[when] = role
+    for when, role in overrides.items():                     # what a person set always shows as set
+        if when in roles:
             roles[when] = role
     return {'in': in_t, 'out': out_t, 'break_on': bon, 'break_off': boff, 'roles': roles,
             'break_problem': problem, 'explicit_break': explicit_break}
@@ -369,9 +379,12 @@ def summarise(session, shift='', overrides=None):
     overrides are the punches a person set to In / Out / Break On / Break Off by hand."""
     found = assign_roles(session, overrides)
     first, last = found['in'], found['out']
-    fields = {'shift': shift or shift_for(first), 'in_time': first, 'out_time': last,
+    fields = {'shift': shift or (shift_for(first) if first else ''), 'in_time': first, 'out_time': last,
               'worked_minutes': 0, 'overtime_minutes': 0, 'remarks': '',
               'break_start': None, 'break_end': None, 'break_minutes': 0}
+    if first is None:
+        fields.update(status=AttendanceDay.REVIEW, remarks='In punch missing: add it by hand')
+        return fields
     if last is None:
         fields.update(status=AttendanceDay.REVIEW, remarks='Only one punch: no out time')
         return fields
@@ -398,12 +411,34 @@ def summarise(session, shift='', overrides=None):
     return fields
 
 
-def calculation_punches(worker, window_start, window_end):
+ANCHOR_LOOKBACK = timedelta(days=15)      # how far back to look for a point where the sessions are certain
+
+
+def anchored(times, start):
+    """Punch times (ascending, read from well before `start`) cut to begin where the sessions are certain.
+    A session is the punches within SESSION_SPAN of its first, so grouping from an arbitrary punch can
+    split a real session wrongly (a night shift's morning out-punch, read first, would look like an in and
+    swallow the evening's real in). But a punch that comes SESSION_SPAN or more after the one before it
+    always starts a session, whatever came earlier: begin at the last such punch at or before `start`."""
+    chosen = 0
+    for i, when in enumerate(times):
+        if when > start:
+            break
+        if i == 0 or when - times[i - 1] >= rules.SESSION_SPAN:
+            chosen = i
+    return times[chosen:]
+
+
+def calculation_punches(worker, window_start, window_end, code=None):
     """The punches a day is worked out from: those not left out ('deleted'), and not set to Undefined by
-    hand. Returns their times in order, and {time: role} for the ones a person set to In/Out/Break On/Off."""
-    rows = list(PunchLog.objects.filter(worker=worker, punched_at__gte=window_start, punched_at__lt=window_end,
-                                        ignored=False).order_by('punched_at').values_list('punched_at', 'role'))
-    times = [when for when, role in rows if role != 'other']
+    hand. For a worker, or (worker None) for the punches of a code that has no worker. Returns their times
+    in order -- from a point where the sessions are certain (anchored), which can be well before
+    window_start -- and {time: role} for the ones a person set to In/Out/Break On/Break Off."""
+    scope = PunchLog.objects.filter(punched_at__gte=window_start - ANCHOR_LOOKBACK, punched_at__lt=window_end,
+                                    ignored=False)
+    scope = scope.filter(worker=worker) if worker is not None else scope.filter(worker__isnull=True, emp_code=code)
+    rows = list(scope.order_by('punched_at').values_list('punched_at', 'role'))
+    times = anchored(sorted({when for when, role in rows if role != 'other'}), window_start)
     overrides = {when: role for when, role in rows if role in ROLE_KEYS}
     return times, overrides
 
@@ -416,7 +451,7 @@ def rebuild_days(worker, date_from, date_to):
     times, overrides = calculation_punches(worker, window_start, window_end)
     shift_on = shift_lookup(worker, date_from, date_to)
     by_date = defaultdict(list)
-    for session in _sessions(times):
+    for session in _sessions(times, overrides):
         day = session_day(session[0], shift_on)
         if date_from <= day <= date_to:
             by_date[day].extend(session)
@@ -535,7 +570,8 @@ def punches_by_session_day(worker, date_from, date_to):
     window_end = datetime.combine(date_to + timedelta(days=2), time.min)
     punches = list(PunchLog.objects.filter(worker=worker, punched_at__gte=window_start, punched_at__lt=window_end,
                                            ignored=False).order_by('punched_at', 'id'))
-    starts = [session[0] for session in _sessions([p.punched_at for p in punches if p.role != 'other'])]
+    times, overrides = calculation_punches(worker, window_start, window_end)
+    starts = [session[0] for session in _sessions(times, overrides)]
     shift_on = shift_lookup(worker, date_from, date_to)
     by_day, current = defaultdict(list), -1
     for punch in punches:
@@ -564,19 +600,17 @@ def classify_punches(punches):
     for (kind, key), items in groups.items():
         lo = min(p.punched_at for p in items) - timedelta(days=1)
         hi = max(p.punched_at for p in items) + timedelta(days=1)
-        scope = PunchLog.objects.filter(punched_at__gte=lo, punched_at__lte=hi, ignored=False)
-        scope = scope.filter(worker_id=key) if kind == 'w' else scope.filter(worker__isnull=True, emp_code=key)
-        rows = list(scope.order_by('punched_at').values_list('punched_at', 'role'))
-        times = sorted({when for when, role in rows if role != 'other'})
-        overrides = {when: role for when, role in rows if role in ROLE_KEYS}
+        times, overrides = calculation_punches(items[0].worker if kind == 'w' else None, lo, hi,
+                                               code=None if kind == 'w' else key)
         if kind == 'w':
             shift_on = shift_lookup(items[0].worker, lo.date(), hi.date())
         else:
             shift_on = lambda day: ''
         roles, shift_of, spans = {}, {}, []
-        for session in _sessions(times):
+        for session in _sessions(times, overrides):
             roles.update(assign_roles(session, overrides)['roles'])
-            shift = shift_on(session_day(session[0], shift_on)) or (shift_for(session[0]) if kind == 'w' else '')
+            guess = shift_for(session[0]) if kind == 'w' and overrides.get(session[0]) != 'out' else ''   # an Out with no In: unknown
+            shift = shift_on(session_day(session[0], shift_on)) or guess
             shift_of.update({when: shift for when in session})
             spans.append((session[0], shift))
         for punch in items:

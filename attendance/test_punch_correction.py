@@ -244,3 +244,92 @@ class SetThePunchTypeTests(CorrectionBase):
         services.set_day(self.worker, datetime.date(2001, 3, 5), AttendanceDay.LEAVE, self.staff, remarks='Fever')
         self.set_role(at(5, 12, 30), 'other')
         self.assertEqual(self.day().status, AttendanceDay.LEAVE)
+
+
+class MissingInTests(CorrectionBase):
+    """The In was never punched: the Out is read as an In. Setting it to Out must show as Out, the punches after
+    it must adjust, and adding the In by hand must make the day whole."""
+
+    def setUp(self):
+        super().setUp()
+        # a day worker. The 5th's morning In (08:00) is missing; only the 20:01 out was punched.
+        self.punch(at(4, 8, 15), at(4, 20, 1), at(5, 20, 1), at(6, 8, 6), at(6, 20, 2))
+
+    def roles(self):
+        return {f'{p["punched_at"][8:10]} {p["punched_at"][11:16]}': p['role'] for p in self.listed_all()}
+
+    def listed_all(self):
+        return self.api.get(PUNCHES, {'search': 'PC WORKER', 'page_size': 100}).data['results']
+
+    def test_by_itself_the_lone_out_is_read_as_an_in_and_pairs_with_the_next_morning(self):
+        # the starting point of the problem, as it is without anyone's help
+        self.assertEqual(self.roles()['05 20:01'], 'in')
+        self.assertEqual(self.roles()['06 08:06'], 'out')
+
+    def test_setting_it_to_out_shows_out_and_not_undefined(self):
+        reply = self.set_role(at(5, 20, 1), 'out')
+        self.assertEqual((reply.status_code, reply.data['role'], reply.data['role_display']), (200, 'out', 'Out'))
+        self.assertEqual(self.roles()['05 20:01'], 'out')
+
+    def test_the_punches_after_it_adjust(self):
+        self.set_role(at(5, 20, 1), 'out')
+        roles = self.roles()
+        self.assertEqual(roles['06 08:06'], 'in')                  # the next morning starts a new day now
+        self.assertEqual(roles['06 20:02'], 'out')
+        self.assertEqual((roles['04 08:15'], roles['04 20:01']), ('in', 'out'))   # the day before is untouched
+
+    def test_the_day_with_the_out_only_asks_for_the_in(self):
+        self.set_role(at(5, 20, 1), 'out')
+        row = self.day(5)
+        self.assertEqual((row.status, row.in_time, row.out_time), (AttendanceDay.REVIEW, None, at(5, 20, 1)))
+        self.assertIn('In punch missing', row.remarks)
+        self.assertEqual(row.worked_minutes, 0)
+
+    def test_the_next_day_is_worked_out_as_its_own(self):
+        self.set_role(at(5, 20, 1), 'out')
+        row = self.day(6)
+        self.assertEqual((row.status, row.in_time, row.out_time), (AttendanceDay.PRESENT, at(6, 8, 6), at(6, 20, 2)))
+
+    def test_adding_the_in_by_hand_makes_the_day_whole(self):
+        self.set_role(at(5, 20, 1), 'out')
+        reply = self.api.post(PUNCHES, {'worker': self.worker.pk, 'punched_at': '2001-03-05T08:00:00',
+                                        'note': 'In punch missed'}, format='json')
+        self.assertEqual(reply.status_code, 201)
+        row = self.day(5)
+        self.assertEqual((row.status, row.in_time, row.out_time, row.worked_minutes),
+                         (AttendanceDay.PRESENT, at(5, 8), at(5, 20, 1), 721))
+        roles = self.roles()
+        self.assertEqual((roles['05 08:00'], roles['05 20:01']), ('in', 'out'))
+        self.assertEqual((roles['06 08:06'], roles['06 20:02']), ('in', 'out'))
+
+    def test_adding_the_in_by_hand_works_without_setting_the_out_first(self):
+        self.api.post(PUNCHES, {'worker': self.worker.pk, 'punched_at': '2001-03-05T08:00:00'}, format='json')
+        row = self.day(5)
+        self.assertEqual((row.status, row.in_time, row.out_time), (AttendanceDay.PRESENT, at(5, 8), at(5, 20, 1)))
+
+    def test_setting_it_back_to_automatic_goes_back_to_how_it_was(self):
+        self.set_role(at(5, 20, 1), 'out')
+        self.set_role(at(5, 20, 1), '')
+        self.assertEqual(self.roles()['05 20:01'], 'in')
+        self.assertEqual(self.day(5).in_time, at(5, 20, 1))
+
+    def test_a_punch_set_to_in_starts_a_day_even_when_it_looks_like_the_end_of_one(self):
+        # 20:01 on the 5th is really the start of a night shift: In. The 06:08 punch is then its Out.
+        self.punch(at(7, 20), at(8, 8))
+        self.set_role(at(5, 20, 1), 'in')
+        self.assertEqual(self.roles()['05 20:01'], 'in')
+        self.assertEqual(self.roles()['06 08:06'], 'out')          # the same pairing, now by choice
+
+    def test_an_in_set_by_hand_ends_the_session_before_it(self):
+        self.punch(at(10, 8), at(10, 14))                              # 14:00 would pair with 08:00 as its out
+        self.set_role(at(10, 14), 'in')
+        roles = self.roles()
+        self.assertEqual((roles['10 08:00'], roles['10 14:00']), ('in', 'in'))
+        row = self.day(10)
+        self.assertEqual(row.status, AttendanceDay.REVIEW)             # two sessions on one day: merged, out unknown or hand-picked
+
+    def test_the_out_only_session_shows_no_guessed_shift(self):
+        self.set_role(at(5, 20, 1), 'out')
+        self.assertEqual(self.day(5).shift, '')
+        shown = {p['punched_at'][8:16]: p for p in self.listed_all()}
+        self.assertEqual(shown['05T20:01']['shift'], '')
