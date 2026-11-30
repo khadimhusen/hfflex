@@ -136,6 +136,34 @@ def relink_punches():
     return {'attached': attached, 'still_unmatched': PunchLog.objects.filter(worker__isnull=True).count()}
 
 
+CODE_MAX_LENGTH = 5                 # Worker.emp_code is at most this long
+
+
+@transaction.atomic
+def assign_code(code, worker, replace=False):
+    """Give a worker the code that some punches came in under with nobody to own them. Their punches
+    are attached and their days built (relink_punches). A worker who already has a different code keeps
+    it unless replace is set (the old code's later punches would then have no owner), and a code
+    another active worker has is refused. Returns relink_punches()'s counts."""
+    code = clean_code(code)
+    if not code:
+        raise AttendanceError('Give the code.')
+    if len(code) > CODE_MAX_LENGTH:
+        raise AttendanceError(f'A code can be at most {CODE_MAX_LENGTH} characters.')
+    if not PunchLog.objects.filter(worker__isnull=True, emp_code=code).exists():
+        raise AttendanceError(f'No punches without a worker have the code {code}.')
+    current = clean_code(worker.emp_code)
+    if current and current != code and not replace:
+        raise AttendanceError(f'{worker.worker_name} already has the code {worker.emp_code}. '
+                              f'Choose to replace it if that code is wrong.')
+    for other in Worker.objects.exclude(pk=worker.pk).filter(is_active=True).exclude(emp_code__isnull=True):
+        if clean_code(other.emp_code) == code:
+            raise AttendanceError(f'{other.worker_name} already has the code {code}.')
+    worker.emp_code = code
+    worker.save(update_fields=['emp_code'])
+    return relink_punches()
+
+
 def unmatched_codes():
     """Codes that punched but belong to nobody yet: the list to fix in the worker records."""
     return list(PunchLog.objects.filter(worker__isnull=True).values('emp_code')

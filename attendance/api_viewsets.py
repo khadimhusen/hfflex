@@ -172,6 +172,20 @@ class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
         """Codes that punched but are nobody's yet."""
         return Response(services.unmatched_codes())
 
+    @action(detail=False, methods=['post'], url_path='assign-code')
+    def assign_code(self, request):
+        """Give a worker a code that punched with nobody owning it: {"emp_code": "1118", "worker": 12,
+        "replace": false}. Their punches are attached and their days built."""
+        try:
+            worker = Worker.objects.get(pk=int(request.data.get('worker', '')))
+        except (ValueError, TypeError, Worker.DoesNotExist):
+            raise ValidationError({'worker': 'Choose a worker.'})
+        try:
+            result = services.assign_code(request.data.get('emp_code'), worker, bool(request.data.get('replace')))
+        except services.AttendanceError as error:
+            raise ValidationError({'detail': str(error)})
+        return Response({**result, 'worker': worker.pk, 'emp_code': worker.emp_code})
+
     @action(detail=False, methods=['post'])
     def relink(self, request):
         return Response(services.relink_punches())
