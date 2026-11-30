@@ -12,7 +12,7 @@ from rest_framework.response import Response
 
 from employee.models import Worker
 
-from . import services, shifts
+from . import etimeoffice, services, shifts
 from .api_serializers import (
     AttendanceDaySerializer, DayWriteSerializer, PunchCreateSerializer, PunchLogSerializer, hours_text,
 )
@@ -24,6 +24,7 @@ from .permissions import IsAttendanceUser
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 50000
+FETCH_MAX_DAYS = 14                 # "Fetch now" from the screen: a longer range could outlast the server's request time limit
 
 
 def _date_param(request, name='date'):
@@ -115,6 +116,27 @@ class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
         if source not in dict(PunchLog.SOURCES):
             raise ValidationError({'source': 'Unknown source.'})
         return Response(services.record_punches(rows, source=source, user=request.user))
+
+    @action(detail=False, methods=['post'], url_path='fetch-now')
+    def fetch_now(self, request):
+        """Fetch the punches from eTimeOffice now: {"date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD"}, by
+        default the last two days up to this moment. At most FETCH_MAX_DAYS days at a time (the server
+        gives up on a request that takes too long); use the sync_etimeoffice command for a bigger
+        catch-up. Safe to repeat: punches already stored are skipped. Returns the counts."""
+        today = date_type.today()
+        first = _date_param(request, 'date_from') if request.data.get('date_from') else today - timedelta(days=2)
+        last = _date_param(request, 'date_to') if request.data.get('date_to') else today
+        if last < first:
+            raise ValidationError({'date_to': 'The to date must not be before the from date.'})
+        if (last - first).days + 1 > FETCH_MAX_DAYS:
+            raise ValidationError({'date_to': f'Fetch at most {FETCH_MAX_DAYS} days at a time.'})
+        start = datetime.combine(first, time.min)
+        end = min(datetime.now().replace(second=0, microsecond=0), datetime.combine(last, time(23, 59)))
+        try:
+            result = etimeoffice.sync(start, end)
+        except etimeoffice.EtimeofficeError as error:
+            raise ValidationError({'detail': str(error)})
+        return Response({**result, 'date_from': first.isoformat(), 'date_to': last.isoformat()})
 
     @action(detail=False, methods=['post'], url_path='import-csv')
     def import_csv(self, request):

@@ -9,9 +9,11 @@ from pathlib import Path
 from unittest import mock
 
 import requests
+from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
+from rest_framework.test import APIClient
 
 from attendance import etimeoffice
 from attendance.models import AttendanceDay, PunchLog
@@ -264,3 +266,80 @@ class CommandTests(TestCase):
         with mock.patch.object(etimeoffice.requests, 'get', return_value=reply(punches())) as get:
             call_command('sync_etimeoffice', '--empcode', '5701', stdout=StringIO())
         self.assertEqual(get.call_args.kwargs['params']['Empcode'], '5701')
+
+
+@mock.patch.dict(os.environ, FAKE)
+class FetchNowTests(TestCase):
+    """The "Fetch now" button: POST punches/fetch-now/."""
+    URL = '/api/attendance/punches/fetch-now/'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.staff = User.objects.create_user('fnstaff', 'a@example.com', 'x', is_staff=True)
+        cls.plain = User.objects.create_user('fnplain', 'b@example.com', 'x')
+        cls.worker = Worker.objects.create(worker_name='FN WORKER', emp_code='5801', date_of_join=datetime.date(2000, 1, 1))
+
+    def setUp(self):
+        self.api = APIClient()
+        self.api.force_authenticate(self.staff)
+
+    def post(self, body=None, payload=None, api=None):
+        with mock.patch.object(etimeoffice.requests, 'get', return_value=reply(payload or punches())) as get:
+            response = (api or self.api).post(self.URL, body or {}, format='json')
+        return response, get
+
+    def test_it_fetches_stores_and_reports_the_counts(self):
+        when = (datetime.datetime.now() - datetime.timedelta(hours=2)).strftime('%d/%m/%Y %H:%M:%S')
+        response, _ = self.post(payload=punches(('5801', when, '2')))
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual((response.data['received'], response.data['created']), (1, 1))
+        self.assertTrue(PunchLog.objects.filter(worker=self.worker, source='etimeoffice', device='2').exists())
+
+    def test_with_no_dates_it_asks_for_the_last_two_days_up_to_now(self):
+        response, get = self.post()
+        params = get.call_args.kwargs['params']
+        today = datetime.date.today()
+        self.assertEqual(params['FromDate'], (today - datetime.timedelta(days=2)).strftime('%d/%m/%Y') + '_00:00')
+        self.assertEqual((response.data['date_from'], response.data['date_to']),
+                         ((today - datetime.timedelta(days=2)).isoformat(), today.isoformat()))
+
+    def test_dates_can_be_given(self):
+        response, get = self.post({'date_from': '2026-11-01', 'date_to': '2026-11-03'})
+        params = get.call_args.kwargs['params']
+        self.assertEqual((params['FromDate'], params['ToDate']), ('01/11/2026_00:00', '03/11/2026_23:59'))
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_range_longer_than_the_limit_is_refused_before_anything_is_fetched(self):
+        response, get = self.post({'date_from': '2026-10-01', 'date_to': '2026-11-01'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('at most', str(response.data).lower())
+        get.assert_not_called()
+
+    def test_the_limit_itself_is_allowed(self):
+        response, _ = self.post({'date_from': '2026-11-01', 'date_to': '2026-11-14'})
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_backwards_or_unreadable_range_is_refused(self):
+        self.assertEqual(self.post({'date_from': '2026-11-05', 'date_to': '2026-11-01'})[0].status_code, 400)
+        self.assertEqual(self.post({'date_from': 'soon'})[0].status_code, 400)
+
+    def test_a_problem_at_eTimeOffice_is_passed_on_as_a_message(self):
+        with mock.patch.object(etimeoffice.requests, 'get', return_value=reply({'Error': True, 'Msg': 'Your subscription has been expired.'})):
+            response = self.api.post(self.URL, {}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('subscription', response.data['detail'])
+
+    def test_a_missing_login_says_what_to_set_up(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(etimeoffice, 'ENV_FILE', Path(tempfile.gettempdir()) / 'no-such-file.env'):
+            response = self.api.post(self.URL, {}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('ETIMEOFFICE_PASSWORD', response.data['detail'])
+        self.assertNotIn('pa:ss word', str(response.data))
+
+    def test_only_staff_can_fetch(self):
+        other = APIClient()
+        other.force_authenticate(self.plain)
+        response, get = self.post(api=other)
+        self.assertIn(response.status_code, (403, 404))
+        get.assert_not_called()
