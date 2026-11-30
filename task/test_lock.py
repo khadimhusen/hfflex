@@ -167,6 +167,51 @@ class TheGateTests(LockBase):
             self.assertEqual(client.get('/order/joblist/').status_code, 200)           # locked is never cached
 
 
+class SuperuserAdminTests(LockBase):
+    """Somebody must not be able to lock out the person who runs the system."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.root = User.objects.create_superuser('lockroot', 'root@example.com', 'x')
+        cls.staff = User.objects.create_user('lockstaff', 's@example.com', 'x', is_staff=True)
+
+    def locked(self, user):
+        self.make('HIGH', overdue=5, who=user)
+
+    def test_a_locked_superuser_can_still_use_the_admin_panel(self):
+        self.locked(self.root)
+        client = self.client_for(self.root)
+        self.assertEqual(client.get('/admin/').status_code, 200)
+        self.assertEqual(client.get('/admin/task/task/').status_code, 200)             # and its pages, not just the front
+        self.assertEqual(client.get('/admin/auth/user/').status_code, 200)
+
+    def test_it_is_only_the_admin_panel_the_rest_stays_locked(self):
+        self.locked(self.root)
+        client = self.client_for(self.root)
+        response = client.get('/order/joblist/')
+        self.assertEqual((response.status_code, response['Location']), (302, LOCKED_URL))
+        api = client.get('/api/order/job-nav-summary/')
+        self.assertEqual((api.status_code, api.json()['code']), (403, 'tasks_locked'))
+
+    def test_a_locked_staff_member_who_is_not_a_superuser_gets_no_such_exception(self):
+        self.locked(self.staff)
+        response = self.client_for(self.staff).get('/admin/')
+        self.assertEqual((response.status_code, response['Location']), (302, LOCKED_URL))
+
+    def test_the_exception_cannot_be_borrowed_with_a_look_alike_path(self):
+        self.locked(self.root)
+        for url in ('/administrator/', '/order/admin/', '/api/admin/'):
+            response = self.client_for(self.root).get(url)
+            self.assertNotEqual(response.status_code, 200, url)
+            self.assertIn(response.status_code, (302, 403, 404), url)
+            if response.status_code != 404:
+                self.assertIn(response.status_code, (302, 403))
+
+    def test_a_superuser_who_is_not_locked_is_unaffected(self):
+        self.assertEqual(self.client_for(self.root).get('/admin/').status_code, 200)
+
+
 class TheLockPageTests(LockBase):
     def test_it_names_the_tasks_who_allotted_them_and_how_late(self):
         task = self.make('NORMAL', overdue=5)

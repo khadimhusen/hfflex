@@ -9,6 +9,9 @@ Past that the assignee can do nothing in the system until the person who allotte
 task pages (to read it, chat with the creator, ask for a new date, or ask to close it),
 notifications and logout. Everything else is sent to the lock page.
 
+A superuser who is locked can still use the admin panel (/admin/): somebody must not be able to
+lock out the person who runs the system, who can always move a date or deal with a task from there.
+
 A task the user allotted to themselves locks them just the same: they have to give it a new
 date themselves (the lock page offers that straight away).
 
@@ -98,6 +101,8 @@ def lock_response(request, today=None):
     lock page, or a 403 for scripts and the API)."""
     user = request.user
     if not user.is_authenticated or is_allowed(request.path):
+        return None
+    if user.is_superuser and request.path.startswith('/admin/'):      # the admin panel is never closed to them
         return None
     session = request.session
     if session.get(SESSION_KEY, 0) > time_module.time():
