@@ -133,12 +133,13 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='ask-date')
     def ask_date(self, request, pk=None):
-        """The assignee asks the creator for a new target date (once an hour per task)."""
+        """The assignee asks the creator for a new target date, giving the reason they need more time
+        (required, `reason`); once an hour per task."""
         task = self.get_object()
         if task.task_alloted_to_id != request.user.id or task.is_closed:
             return Response({'detail': 'Only the person this open task is assigned to can ask for a new date.'},
                             status=403)
-        outcome = date_change.ask_for_date(task, request.user)
+        outcome = date_change.ask_for_date(task, request.user, request.data.get('reason'))
         return Response({'ok': outcome.ok, 'level': outcome.level, 'detail': outcome.text, 'code': outcome.code},
                         status=200 if outcome.ok or outcome.level == 'info' else 400)
 

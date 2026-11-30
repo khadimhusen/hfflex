@@ -200,7 +200,7 @@ class TheLockPageTests(LockBase):
     def test_asked_already_is_shown(self):
         task = self.make(overdue=5)
         client = self.client_for(self.worker)
-        client.post(reverse('task:askdate', kwargs={'id': task.pk}))
+        client.post(reverse('task:askdate', kwargs={'id': task.pk}), {'reason': 'Waiting for the customer'})
         self.assertIn('Asked', client.get(LOCKED_URL).content.decode())
 
 
@@ -338,8 +338,11 @@ class ChangeDateTests(LockBase):
 
 
 class AskForANewDateTests(LockBase):
-    def ask(self, user, task):
-        return self.client_for(user).post(f'/task/askdate/{task.pk}/')
+    REASON = 'Waiting for the customer to approve the artwork'
+
+    def ask(self, user, task, reason=REASON):
+        data = {} if reason is None else {'reason': reason}
+        return self.client_for(user).post(f'/task/askdate/{task.pk}/', data)
 
     def test_the_assignee_asks_and_the_creator_is_told(self):
         task = self.make('HIGH', overdue=5)
@@ -350,6 +353,49 @@ class AskForANewDateTests(LockBase):
         self.assertIn('5 day(s) overdue', message.msg_text)
         told = Notification.objects.get(user=self.boss, task=task)
         self.assertIn('asks you to change the target date', told.message)
+
+    def test_the_reason_reaches_the_creator_in_the_chat_and_the_notification(self):
+        task = self.make('HIGH', overdue=5)
+        self.ask(self.worker, task)
+        self.assertTrue(TaskMsg.objects.get(task=task).msg_text.endswith(f'Reason: {self.REASON}'))
+        self.assertTrue(Notification.objects.get(user=self.boss, task=task).message.endswith(f'Reason: {self.REASON}'))
+
+    def test_without_a_reason_nothing_is_sent(self):
+        task = self.make('HIGH', overdue=5)
+        for reason in (None, '', '   ', '\n\n', 'ok'):
+            response = self.ask(self.worker, task, reason)
+            self.assertEqual(response.status_code, 302, repr(reason))
+        self.assertFalse(TaskMsg.objects.filter(task=task).exists())
+        self.assertFalse(Notification.objects.filter(task=task).exists())
+
+    def test_a_refused_request_does_not_use_up_the_hour(self):
+        task = self.make('HIGH', overdue=5)
+        self.ask(self.worker, task, '')
+        self.ask(self.worker, task)
+        self.assertEqual(TaskMsg.objects.filter(task=task).count(), 1)
+
+    def test_a_long_reason_is_cut_and_still_fits_the_notification(self):
+        task = self.make('HIGH', overdue=5)
+        Task.objects.filter(pk=task.pk).update(taskname='T' * 250)
+        self.ask(self.worker, task, 'word ' * 300)
+        note = Notification.objects.get(user=self.boss, task=task).message
+        self.assertLessEqual(len(note), 512)
+        reason = TaskMsg.objects.get(task=task).msg_text.split('Reason: ')[1]
+        self.assertLessEqual(len(reason), 400)
+
+    def test_line_breaks_and_extra_spaces_in_the_reason_are_tidied(self):
+        task = self.make('HIGH', overdue=5)
+        self.ask(self.worker, task, '  needs\n\nthe   plates  ')
+        self.assertTrue(TaskMsg.objects.get(task=task).msg_text.endswith('Reason: needs the plates'))
+
+    def test_both_forms_ask_for_the_reason(self):
+        task = self.make('HIGH', overdue=5)
+        for html in (self.client_for(self.worker).get(f'/task/detail/{task.pk}/').content.decode(),
+                     self.client_for(self.worker).get(LOCKED_URL).content.decode()):
+            form = html[html.index('ask-date-form'):]
+            form = form[:form.index('</form>')]
+            self.assertIn('name="reason"', form)
+            self.assertIn('required', form)
 
     def test_asking_twice_in_an_hour_sends_one_request(self):
         task = self.make('HIGH', overdue=5)
@@ -563,5 +609,5 @@ class TasksYouAllottedToYourselfTests(LockBase):
 
     def test_asking_somebody_for_a_date_is_still_refused_when_there_is_nobody_else(self):
         client = self.client_for(self.boss)
-        client.post(f'/task/askdate/{self.test.pk}/')
+        client.post(f'/task/askdate/{self.test.pk}/', {'reason': 'Waiting for the customer'})
         self.assertFalse(TaskMsg.objects.filter(task=self.test).exists())

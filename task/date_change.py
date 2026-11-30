@@ -12,6 +12,8 @@ from . import lock
 from .models import Notification, TaskMsg
 
 ASK_TEXT = 'Please change the target date of this task.'
+REASON_MIN = 3                 # characters: "ok" is not a reason
+REASON_MAX = 400               # what is kept (the chat and the notification have to hold it)
 
 Outcome = namedtuple('Outcome', 'ok level text code')
 
@@ -31,6 +33,11 @@ def parse_target(text, current):
     except ValueError:                       # well-formed but impossible, like 2030-13-45
         return None
     return when.replace(tzinfo=None, second=0, microsecond=0) if when else None
+
+
+def clean_reason(text):
+    """The reason as one tidy line: stray spaces and line breaks collapsed, cut to REASON_MAX."""
+    return ' '.join(str(text or '').split())[:REASON_MAX]
 
 
 def asked_recently(user, task, now=None):
@@ -65,18 +72,23 @@ def change_date(task, user, raw_date):
     return Outcome(True, 'success', f'Target date changed to {new:%d/%m/%Y %H:%M}.', 'ok')
 
 
-def ask_for_date(task, user):
-    """The assignee of an overdue task asks whoever allotted it for a new target date: a message
-    in the task chat plus a notification. Once an hour per task is plenty."""
+def ask_for_date(task, user, reason=''):
+    """The assignee of an overdue task asks whoever allotted it for a new target date -- with the
+    reason they need more time, which is required: a message in the task chat plus a notification.
+    Once an hour per task is plenty."""
     creator = task.createdby
     if creator is None or creator == user:
         return Outcome(False, 'error', 'There is nobody else to ask: you allotted this task yourself.', 'nobody')
+    reason = clean_reason(reason)
+    if len(reason) < REASON_MIN:
+        return Outcome(False, 'error', 'Please give the reason you need more time.', 'reason')
     if asked_recently(user, task):
         return Outcome(False, 'info', f'You already asked {person(creator)}. Please wait for the new date.', 'recent')
     days = max(lock.days_overdue(task), 0)
-    TaskMsg.objects.create(task=task, createdby=user,
-                           msg_text=f'{ASK_TEXT} It is {days} day(s) overdue and I cannot continue until it changes.')
-    Notification.objects.create(
-        user=creator, task=task,
-        message=f'{person(user)} asks you to change the target date of "{task.taskname}" ({days} day(s) overdue).')
+    TaskMsg.objects.create(
+        task=task, createdby=user,
+        msg_text=f'{ASK_TEXT} It is {days} day(s) overdue and I cannot continue until it changes. Reason: {reason}')
+    told = f'{person(user)} asks you to change the target date of "{task.taskname}" ({days} day(s) overdue). Reason: '
+    Notification.objects.create(user=creator, task=task,
+                                message=(told + reason)[:Notification._meta.get_field('message').max_length])
     return Outcome(True, 'success', f'{person(creator)} has been asked to change the target date.', 'ok')

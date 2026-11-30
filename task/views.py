@@ -186,7 +186,7 @@ def ask_date_change(request, id):
     in date_change.py): a message in the task chat plus a notification."""
     task = get_object_or_404(Task, id=id, task_alloted_to=request.user, is_closed=False)
     back = _safe_next(request, reverse('task:taskdetail', kwargs={'id': id}))
-    outcome = date_change.ask_for_date(task, request.user)
+    outcome = date_change.ask_for_date(task, request.user, request.POST.get('reason'))
     getattr(messages, outcome.level)(request, outcome.text)
     return HttpResponseRedirect(back)
 

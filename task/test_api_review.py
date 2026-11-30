@@ -260,8 +260,22 @@ class ChangeDateApiTests(ApiBase):
 
 
 class AskDateApiTests(ApiBase):
-    def ask(self, user, task):
-        return self.api(user).post(f'/api/task/tasks/{task.pk}/ask-date/')
+    REASON = 'Waiting for the customer to approve the artwork'
+
+    def ask(self, user, task, reason=REASON):
+        data = {} if reason is None else {'reason': reason}
+        return self.api(user).post(f'/api/task/tasks/{task.pk}/ask-date/', data, format='json')
+
+    def test_the_reason_is_required_and_passed_on(self):
+        task = self.make(-5)
+        for reason in (None, '', '   ', 'no'):
+            response = self.ask(self.worker, task, reason)
+            self.assertEqual(response.status_code, 400, repr(reason))
+            self.assertEqual(response.json()['code'], 'reason')
+        self.assertFalse(TaskMsg.objects.filter(task=task).exists())
+        self.assertEqual(self.ask(self.worker, task).status_code, 200)
+        self.assertTrue(TaskMsg.objects.get(task=task).msg_text.endswith(f'Reason: {self.REASON}'))
+        self.assertTrue(Notification.objects.get(user=self.boss, task=task).message.endswith(f'Reason: {self.REASON}'))
 
     def test_the_assignee_asks_and_the_creator_is_told(self):
         task = self.make(-5)

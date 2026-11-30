@@ -68,10 +68,12 @@
                         {% elif row.task.id in recent_asks %}
                         <button type="button" class="btn btn-outline-secondary btn-sm" disabled>Asked <i class="fas fa-check"></i></button>
                         {% else %}
-                        <form method="post" action="{% url 'task:askdate' row.task.id %}" class="d-inline">
+                        <form method="post" action="{% url 'task:askdate' row.task.id %}" class="d-inline-flex align-items-center ask-date-form">
                             {% csrf_token %}
                             <input type="hidden" name="next" value="{{ next }}">
-                            <button type="submit" class="btn btn-warning btn-sm ask-date">Ask for a new date</button>
+                            <input type="text" name="reason" class="form-control form-control-sm mr-2" style="width: 15rem"
+                                   placeholder="Reason you need more time" maxlength="400" minlength="3" required>
+                            <button type="submit" class="btn btn-warning btn-sm ask-date text-nowrap">Ask for a new date</button>
                         </form>
                         {% endif %}
                     </td>

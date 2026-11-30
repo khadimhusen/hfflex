@@ -101,9 +101,11 @@
                 {% endif %}
             </div>
             {% if not lock_info.own %}
-            <form method="post" action="{% url 'task:askdate' task.id %}" class="mb-0">
+            <form method="post" action="{% url 'task:askdate' task.id %}" class="mb-0 d-flex ask-date-form">
                 {% csrf_token %}
-                <button type="submit" class="btn btn-warning" id="askDateButton">Ask for a new date</button>
+                <input type="text" name="reason" class="form-control mr-2" style="min-width: 16rem"
+                       placeholder="Reason you need more time" maxlength="400" minlength="3" required>
+                <button type="submit" class="btn btn-warning text-nowrap" id="askDateButton">Ask for a new date</button>
             </form>
             {% endif %}
         </div>
