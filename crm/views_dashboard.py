@@ -350,6 +350,12 @@ def me_payload(u):
     is_hr_user = is_hr(u)
     # Worker attendance: HR only (matches attendance.permissions.IsAttendanceUser).
     is_attendance = is_hr_user
+    # Screen time: only directors read the report. Every other login reports its active time
+    # (track_usage), except a machine's own login.
+    from usage.permissions import is_director
+    from usage.services import is_tracked
+    is_usage = is_director(u)
+    track_usage = is_tracked(u)
     # The holiday list: everybody reads it; only HR change it (holidaylist.permissions).
     is_holidays = True
     # Recruitment: HR runs openings, candidates and interviews. Anyone put on an
@@ -370,6 +376,7 @@ def me_payload(u):
         'name': f'{u.first_name} {u.last_name}'.strip() or u.username,
         'is_staff': is_staff,
         'is_hr': is_hr_user,
+        'track_usage': track_usage,
         'is_crm_user': is_crm,  # kept for existing CRM-only checks
         # Not nested under 'modules' -- that's page/nav visibility, this is
         # a capability check the quotation detail page uses (alongside the
@@ -394,6 +401,7 @@ def me_payload(u):
             'planning': is_planning,
             'meetings': is_meetings,
             'attendance': is_attendance,
+            'usage': is_usage,
             'holidays': is_holidays,
             'recruitment': is_recruitment,
             'interviews': is_interviews,

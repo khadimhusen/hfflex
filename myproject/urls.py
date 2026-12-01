@@ -58,6 +58,7 @@ urlpatterns = [
                   path('api/task/', include('task.api_urls')),
                   path('api/meetings/', include('meetings.api_urls')),
                   path('api/attendance/', include('attendance.api_urls')),
+                  path('api/usage/', include('usage.api_urls')),
                   path('api/holidays/', include('holidaylist.api_urls')),
                   path('api/recruitment/', include('recruitment.api_urls')),
                   path('crm/', views.serve_crm_spa, name='crm-spa'),
