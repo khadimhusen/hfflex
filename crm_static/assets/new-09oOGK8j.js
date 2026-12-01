@@ -1,0 +1,1 @@
+import{U as e,dt as t}from"./use-router-link-C2rrFOSi.js";import{t as n}from"./QuotationForm-Bz_Z2Tky.js";var r={__name:`new`,setup(r){return(r,i)=>(t(),e(n))}};export{r as default};

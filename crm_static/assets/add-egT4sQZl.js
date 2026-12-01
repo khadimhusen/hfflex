@@ -1,1 +1,0 @@
-import{U as e,dt as t,jt as n}from"./use-router-link-C2rrFOSi.js";import{ot as r}from"./index-CwnVWFs5.js";import{t as i}from"./InwardTreeForm-F44p9lKP.js";var a={__name:`add`,setup(a){let o=r();return(r,a)=>(t(),e(i,{"inward-id":n(o).params.id},null,8,[`inward-id`]))}};export{a as default};
