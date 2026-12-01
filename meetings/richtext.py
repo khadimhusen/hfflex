@@ -16,6 +16,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph
 
+from .pdf_shaping import ShapedParagraph, needs_shaping
+
 ALLOWED_TAGS = {
     'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'br', 'p', 'div', 'ul', 'ol', 'li',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'a', 'font',
@@ -128,18 +130,31 @@ _HEADING_SIZE = {'h1': 14, 'h2': 12.5, 'h3': 11, 'h4': 10.5, 'h5': 10, 'h6': 9.5
 
 
 class _Blocks(HTMLParser):
-    """Cleaned HTML -> a list of (markup, kind, depth, bullet): one entry per
-    paragraph, list item or heading, in the PDF library's inline markup."""
+    """Cleaned HTML -> a list of (markup, kind, depth, bullet, runs): one entry per
+    paragraph, list item or heading. `markup` is in the PDF library's inline markup;
+    `runs` is the same text as [(text, formatting)] for paragraphs that hold Devanagari."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.blocks = []
         self.inline = []            # PDF-markup tags open right now, e.g. ['b', 'i']
+        self.state = []             # the formatting behind each open tag, kept in step with `inline`
+        self.runs = []
         self.cur = []
         self.has_text = False
         self.kind = 'p'
         self.lists = []             # [kind, count] for each list we are inside
         self.bullet = None
+
+    def _flags(self):
+        names = {'b': 'bold', 'i': 'italic', 'u': 'underline', 'strike': 'strike'}
+        flags = {}
+        for kind, value in self.state:
+            if kind in names:
+                flags[names[kind]] = True
+            elif kind in ('size', 'href') and value:
+                flags[kind] = value
+        return flags
 
     def _reopen(self):
         self.cur = [f'<{t}>' for t in self.inline]
@@ -147,8 +162,9 @@ class _Blocks(HTMLParser):
     def flush(self):
         if self.has_text:
             markup = ''.join(self.cur) + ''.join(f'</{t}>' for t in reversed(self.inline))
-            self.blocks.append((markup, self.kind, len(self.lists), self.bullet))
+            self.blocks.append((markup, self.kind, len(self.lists), self.bullet, self.runs))
             self.bullet = None
+            self.runs = []
         self.has_text = False
         self.kind = 'p'
         self._reopen()
@@ -166,19 +182,24 @@ class _Blocks(HTMLParser):
                 self.bullet = f'{count}.' if kind == 'ol' else '•'
         elif tag == 'br':
             self.cur.append('<br/>')          # a lone <br> is not text, so it makes no paragraph by itself
+            self.runs.append(('\n', {}))
         elif tag in _INLINE:
             self.inline.append(_INLINE[tag])
+            self.state.append((_INLINE[tag], True))
             self.cur.append(f'<{_INLINE[tag]}>')
         elif tag == 'font':
             size = _FONT_POINTS.get(dict(attrs).get('size'))
             self.inline.append('font')
+            self.state.append(('size', size))
             self.cur.append(f'<font size="{size}">' if size else '<font>')
         elif tag == 'code':
             self.inline.append('font')
+            self.state.append(('code', True))
             self.cur.append('<font face="Courier">')
         elif tag == 'a':
             href = dict(attrs).get('href')
             self.inline.append('a' if href else 'font')
+            self.state.append(('href', href))
             self.cur.append(f'<a href="{escape(href, quote=True)}" color="#1a56a8">' if href else '<font>')
 
     def handle_endtag(self, tag):
@@ -191,6 +212,7 @@ class _Blocks(HTMLParser):
         elif tag in _INLINE or tag in ('code', 'a', 'font'):
             if self.inline:
                 closed = self.inline.pop()
+                self.state.pop()
                 self.cur.append(f'</{closed}>')
 
     def handle_data(self, data):
@@ -199,6 +221,7 @@ class _Blocks(HTMLParser):
             self.has_text = True
         if text:
             self.cur.append(escape(text, quote=False))
+            self.runs.append((text, self._flags()))
 
     def close(self):
         super().close()
@@ -216,7 +239,7 @@ def html_to_flowables(value, body, bold_font='Helvetica-Bold'):
     parser.close()
     # Text sitting loose between blocks is flushed by close(); a leading <br> alone yields nothing.
     flowables = []
-    for markup, kind, depth, bullet in parser.blocks:
+    for markup, kind, depth, bullet, runs in parser.blocks:
         markup = re.sub(r'^(<br/>)+|(<br/>)+$', '', markup.strip())
         style_args = {'parent': body, 'spaceAfter': 2, 'autoLeading': 'max'}     # lines grow with bigger text
         if kind in _HEADING_SIZE:
@@ -231,5 +254,8 @@ def html_to_flowables(value, body, bold_font='Helvetica-Bold'):
             style_args.update(leftIndent=style_args.get('leftIndent', 0) + indent, bulletIndent=indent - 4 * mm,
                               spaceAfter=1)
         style = ParagraphStyle(f'rt-{kind}-{depth}', **style_args)
-        flowables.append(Paragraph(markup, style, bulletText=bullet) if bullet else Paragraph(markup, style))
+        if needs_shaping(''.join(text for text, _ in runs)):
+            flowables.append(ShapedParagraph(runs, style, bulletText=bullet))       # holds Hindi/Marathi words
+        else:
+            flowables.append(Paragraph(markup, style, bulletText=bullet) if bullet else Paragraph(markup, style))
     return flowables

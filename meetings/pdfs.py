@@ -16,6 +16,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 
 from company.letterhead import LEGACY_LOGO_URL, letterhead
 
+from .pdf_shaping import ShapedParagraph, needs_shaping
 from .richtext import html_to_flowables
 
 LOGO_WIDTH = 16 * mm
@@ -29,6 +30,7 @@ CELL = ParagraphStyle('cell', parent=BODY, fontSize=8.5, leading=11)
 CELL_HEAD = ParagraphStyle('cellhead', parent=CELL, fontName='Helvetica-Bold', textColor=colors.white)
 HEADING = ParagraphStyle('heading', parent=BODY, fontName='Helvetica-Bold', fontSize=10.5, spaceBefore=10,
                          spaceAfter=3, textColor=colors.HexColor('#155724'))
+FOOTER = ParagraphStyle('footer', parent=BODY, fontSize=7.5, leading=9, textColor=colors.HexColor('#777777'))
 TITLE = ParagraphStyle('title', parent=BODY, fontName='Helvetica-Bold', fontSize=15, leading=19, spaceAfter=2)
 MEETING_TITLE = ParagraphStyle('mtitle', parent=BODY, fontName='Helvetica-Bold', fontSize=12, leading=15,
                                spaceAfter=6)
@@ -45,6 +47,9 @@ def _text(value):
 
 
 def _para(value, style=BODY):
+    """Plain text as a paragraph; words in Hindi/Marathi are shaped and drawn from the Devanagari font."""
+    if needs_shaping(value):
+        return ShapedParagraph.from_text(value, style)
     return Paragraph(_text(value), style)
 
 
@@ -104,14 +109,20 @@ def build_minutes_pdf(meeting):
         canvas.line(MARGIN_X, height - HEADER_RULE_FROM_TOP, width - MARGIN_X, height - HEADER_RULE_FROM_TOP)
         canvas.setFont('Helvetica', 7.5)
         canvas.setFillColor(colors.HexColor('#777777'))
-        canvas.drawString(MARGIN_X, 9 * mm, f'{meeting.number}  -  prepared by {_person(meeting.created_by) or "-"}')
+        prepared = f'{meeting.number}  -  prepared by {_person(meeting.created_by) or "-"}'
+        if needs_shaping(prepared):
+            line = ShapedParagraph.from_text(prepared, FOOTER)
+            line.wrapOn(canvas, width - 2 * MARGIN_X - 30 * mm, 10 * mm)
+            line.drawOn(canvas, MARGIN_X, 9 * mm - (line.height - line._lines[0][1]))
+        else:
+            canvas.drawString(MARGIN_X, 9 * mm, prepared)
         canvas.drawRightString(width - MARGIN_X, 9 * mm, f'Page {document.page}')
         canvas.restoreState()
 
     story = [Paragraph('Minutes of meeting', TITLE)]
     if not meeting.is_final:
         story.append(Paragraph('<font color="#b26a00">DRAFT - not yet finalised</font>', SMALL))
-    story += [Spacer(1, 2 * mm), Paragraph(escape(meeting.title), MEETING_TITLE)]
+    story += [Spacer(1, 2 * mm), _para(meeting.title, MEETING_TITLE)]
 
     when = meeting.meeting_date.strftime('%d/%m/%Y')
     if meeting.meeting_time:
@@ -120,7 +131,7 @@ def build_minutes_pdf(meeting):
         [Paragraph('<b>Meeting no.</b>', CELL), Paragraph(escape(meeting.number), CELL),
          Paragraph('<b>Type</b>', CELL), Paragraph(escape(meeting.meeting_type), CELL)],
         [Paragraph('<b>Date and time</b>', CELL), Paragraph(escape(when), CELL),
-         Paragraph('<b>Location</b>', CELL), Paragraph(escape(meeting.location or '-'), CELL)],
+         Paragraph('<b>Location</b>', CELL), _para(meeting.location or '-', CELL)],
     ], colWidths=[28 * mm, 52 * mm, 24 * mm, 76 * mm])
     facts.setStyle(TableStyle([
         ('GRID', (0, 0), (-1, -1), 0.3, colors.HexColor('#cccccc')),
@@ -138,7 +149,10 @@ def build_minutes_pdf(meeting):
     story.append(_para(', '.join(inside) or '-'))
     if outside:
         story.append(Spacer(1, 1.5 * mm))
-        story.append(Paragraph('<b>Also present (outside):</b> ' + escape(', '.join(outside)), BODY))
+        names = ', '.join(outside)
+        story.append(ShapedParagraph.from_text(names, BODY, label='Also present (outside): ')
+                     if needs_shaping(names)
+                     else Paragraph('<b>Also present (outside):</b> ' + escape(names), BODY))
 
     agenda = html_to_flowables(meeting.agenda, BODY)
     if agenda:
@@ -150,8 +164,8 @@ def build_minutes_pdf(meeting):
         rows = [[Paragraph(label, CELL_HEAD) for label in ('#', 'Action', 'Owner', 'Due', 'Priority', 'Status')]]
         for number, item in enumerate(items, start=1):
             rows.append([
-                Paragraph(str(number), CELL), Paragraph(_text(item.description), CELL),
-                Paragraph(escape(_person(item.owner)), CELL), Paragraph(item.due_date.strftime('%d/%m/%Y'), CELL),
+                Paragraph(str(number), CELL), _para(item.description, CELL),
+                _para(_person(item.owner), CELL), Paragraph(item.due_date.strftime('%d/%m/%Y'), CELL),
                 Paragraph(escape(item.priority.title()), CELL), Paragraph(item.status.title(), CELL),
             ])
         table = Table(rows, colWidths=[8 * mm, 76 * mm, 36 * mm, 22 * mm, 20 * mm, 18 * mm], repeatRows=1)   # = 180 mm
@@ -169,8 +183,8 @@ def build_minutes_pdf(meeting):
                   Paragraph(f'<b>Next meeting:</b> {meeting.next_meeting_at.strftime("%d/%m/%Y %H:%M")}', BODY)]
     if meeting.is_final and meeting.finalised_at:
         story += [Spacer(1, 3 * mm),
-                  Paragraph(f'Finalised on {meeting.finalised_at.strftime("%d/%m/%Y %H:%M")}'
-                            + (f' by {escape(_person(meeting.finalised_by))}' if meeting.finalised_by else ''), SMALL)]
+                  _para(f'Finalised on {meeting.finalised_at.strftime("%d/%m/%Y %H:%M")}'
+                        + (f' by {_person(meeting.finalised_by)}' if meeting.finalised_by else ''), SMALL)]
 
     doc.build(story, onFirstPage=page_furniture, onLaterPages=page_furniture)
     return buffer.getvalue()
