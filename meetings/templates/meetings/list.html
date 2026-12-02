@@ -1,0 +1,122 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'meetings/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 meetings-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <h5 class="mb-0 mr-auto"><i class="fas fa-users mr-2 text-primary"></i>Minutes of Meeting</h5>
+            <a href="{% url 'meetings:actions' %}" class="btn btn-outline-secondary btn-sm mr-2">
+                <i class="fas fa-check-square"></i> My action items</a>
+            <a href="{% url 'meetings:excel' %}?{{ query }}" class="btn btn-outline-success btn-sm mr-2">
+                <i class="fas fa-file-excel"></i> Excel</a>
+            <a href="{% url 'meetings:new' %}" class="btn btn-primary btn-sm">
+                <i class="fas fa-plus"></i> New meeting</a>
+        </div>
+
+        <div class="card-header pt-0 pb-0">
+            <ul class="nav nav-tabs card-header-tabs">
+                {% for key, label in quick_tabs %}
+                <li class="nav-item">
+                    <a class="nav-link {% if quick == key %}active{% endif %}" href="?quick={{ key }}">{{ label }}</a>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="card-body">
+            <form method="get" autocomplete="off" class="form-row align-items-end mb-3">
+                <input type="hidden" name="quick" value="{{ quick }}">
+                <div class="col-md-4">
+                    <label class="small mb-1">Search title, minutes or attendee</label>
+                    <input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-2">
+                    <label class="small mb-1">Type</label>
+                    <select name="meeting_type" class="form-control form-control-sm">
+                        <option value="">All types</option>
+                        {% for value, label in meeting_types %}
+                        <option value="{{ value }}" {% if filters.meeting_type == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="small mb-1">Meeting from</label>
+                    <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-2">
+                    <label class="small mb-1">Meeting to</label>
+                    <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-search"></i> Filter</button>
+                    <a href="{% url 'meetings:list' %}" class="btn btn-link btn-sm">Clear</a>
+                </div>
+            </form>
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark">
+                    <tr>
+                        <th style="width: 120px">No.</th>
+                        <th>Meeting</th>
+                        <th style="width: 140px">Date</th>
+                        <th style="width: 150px">Action items</th>
+                        <th style="width: 80px">Status</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for m in page_obj %}
+                    <tr>
+                        <td><a href="{% url 'meetings:detail' m.pk %}">{{ m.number }}</a></td>
+                        <td>
+                            <a href="{% url 'meetings:detail' m.pk %}"><strong>{{ m.title }}</strong></a>
+                            <div class="small text-muted">
+                                {{ m.meeting_type }}{% if m.location %} &middot; {{ m.location }}{% endif %}
+                                &middot; {{ m.inside_count }} attendee{{ m.inside_count|pluralize }}{% if m.external_count %} + {{ m.external_count }} outside{% endif %}
+                            </div>
+                        </td>
+                        <td>{{ m.meeting_date|date:"d/m/Y" }}{% if m.meeting_time %} {{ m.meeting_time|time:"H:i" }}{% endif %}</td>
+                        <td>
+                            {% if not m.total_items %}<span class="text-muted">&mdash;</span>
+                            {% elif not m.open_items %}<span class="text-success">All {{ m.total_items }} done</span>
+                            {% else %}<span class="text-danger font-weight-bold">{{ m.open_items }} open of {{ m.total_items }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if m.status == 'final' %}<span class="badge badge-success">Final</span>
+                            {% else %}<span class="badge badge-warning">Draft</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted py-4">
+                            {% if filtered %}No meetings match these filters.{% else %}No meetings yet. Start with New meeting.{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if page_obj.paginator.num_pages > 1 %}
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="small">{{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ page_obj.paginator.count }}</span>
+                <ul class="pagination pagination-sm mb-0">
+                    {% if page_obj.has_previous %}
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page=1">First</a></li>
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page={{ page_obj.previous_page_number }}">Previous</a></li>
+                    {% endif %}
+                    <li class="page-item active"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+                    {% if page_obj.has_next %}
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page={{ page_obj.next_page_number }}">Next</a></li>
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page={{ page_obj.paginator.num_pages }}">Last</a></li>
+                    {% endif %}
+                </ul>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

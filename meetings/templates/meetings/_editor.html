@@ -1,0 +1,33 @@
+{# One rich-text box. Needs: name, label, html (already cleaned), height. Script: _editor_script.html #}
+<div class="form-group">
+    <label class="small text-muted mb-1">{{ label }}</label>
+    <div class="rich-editor border rounded bg-white" data-field="{{ name }}">
+        <div class="editor-toolbar border-bottom bg-light p-1 d-flex flex-wrap align-items-center">
+            <button type="button" class="btn btn-sm btn-light" data-cmd="bold" title="Bold"><i class="fas fa-bold"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="italic" title="Italic"><i class="fas fa-italic"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="underline" title="Underline"><i class="fas fa-underline"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="strikeThrough" title="Strike through"><i class="fas fa-strikethrough"></i></button>
+            <select class="custom-select custom-select-sm w-auto mx-1" data-size title="Font size">
+                <option value="">Size</option>
+                <option value="1">1 - very small</option>
+                <option value="2">2 - small</option>
+                <option value="3">3 - normal</option>
+                <option value="4">4 - medium</option>
+                <option value="5">5 - large</option>
+                <option value="6">6 - very large</option>
+                <option value="7">7 - huge</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-light" data-block="h3" title="Heading"><i class="fas fa-heading"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="insertUnorderedList" title="Bullet list"><i class="fas fa-list-ul"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="insertOrderedList" title="Numbered list"><i class="fas fa-list-ol"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-block="blockquote" title="Quote"><i class="fas fa-quote-right"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-link title="Link"><i class="fas fa-link"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="removeFormat" title="Remove formatting"><i class="fas fa-eraser"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="undo" title="Undo"><i class="fas fa-undo"></i></button>
+            <button type="button" class="btn btn-sm btn-light" data-cmd="redo" title="Redo"><i class="fas fa-redo"></i></button>
+        </div>
+        <div class="editor-area rich-text p-2" contenteditable="true" role="textbox" aria-multiline="true"
+             aria-label="{{ label }}" style="min-height: {{ height }}; max-height: 36rem; overflow-y: auto;"></div>
+        <textarea name="{{ name }}" id="id_{{ name }}" class="d-none">{{ html }}</textarea>
+    </div>
+</div>

@@ -1,0 +1,76 @@
+<script>
+    // The rich-text boxes: the browser's own editing commands, so the HTML is the same kind the new
+    // app's editor writes (<b>, <font size>, lists...). The server keeps only that formatting.
+    (function () {
+        document.querySelectorAll('.rich-editor').forEach(function (editor) {
+            var area = editor.querySelector('.editor-area');
+            var field = editor.querySelector('textarea');
+            var saved = null;                           // the selection, kept while a toolbar control has focus
+
+            area.innerHTML = field.value;
+
+            function store() {
+                // an emptied editor leaves "<div><br></div>" behind: that is nothing written
+                field.value = area.textContent.trim() ? area.innerHTML : '';
+            }
+
+            function remember() {
+                var selection = window.getSelection();
+                if (selection.rangeCount && area.contains(selection.anchorNode)) {
+                    saved = selection.getRangeAt(0).cloneRange();
+                }
+            }
+
+            function restore() {
+                area.focus();
+                if (saved) {
+                    var selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(saved);
+                }
+            }
+
+            function run(command, value) {
+                restore();
+                document.execCommand('styleWithCSS', false, false);
+                document.execCommand('defaultParagraphSeparator', false, 'div');
+                document.execCommand(command, false, value || null);
+                remember();
+                store();
+            }
+
+            document.addEventListener('selectionchange', remember);
+            area.addEventListener('focus', function () {
+                document.execCommand('defaultParagraphSeparator', false, 'div');
+            });
+            area.addEventListener('input', store);
+            area.addEventListener('blur', store);
+
+            editor.querySelectorAll('.editor-toolbar button').forEach(function (button) {
+                button.addEventListener('mousedown', function (event) { event.preventDefault(); });
+                button.addEventListener('click', function () {
+                    if (button.dataset.cmd) {
+                        run(button.dataset.cmd);
+                    } else if (button.dataset.block) {
+                        restore();
+                        var current = (document.queryCommandValue('formatBlock') || '').toLowerCase();
+                        run('formatBlock', current === button.dataset.block ? 'div' : button.dataset.block);
+                    } else if (button.hasAttribute('data-link')) {
+                        var url = window.prompt('Link address', 'https://');
+                        if (!url || url === 'https://') { return; }
+                        if (!/^(https?:|mailto:|tel:)/i.test(url)) { url = 'https://' + url; }
+                        run('createLink', url);
+                    }
+                });
+            });
+
+            var size = editor.querySelector('[data-size]');
+            size.addEventListener('change', function () {
+                if (size.value) { run('fontSize', size.value); }
+                size.value = '';
+            });
+
+            area.closest('form').addEventListener('submit', store);
+        });
+    })();
+</script>

@@ -1,0 +1,16 @@
+<div class="form-row align-items-start border-bottom pb-1 mb-1 formset-row {% if row.DELETE.value and not row.locked %}d-none{% endif %}">
+    {{ row.id }}
+    <div class="col-md-4">{{ row.description }}{% for error in row.description.errors %}<div class="small text-danger">{{ error }}</div>{% endfor %}</div>
+    <div class="col-md-3">{{ row.owner }}{% for error in row.owner.errors %}<div class="small text-danger">{{ error }}</div>{% endfor %}</div>
+    <div class="col-md-2">{{ row.due_date }}{% for error in row.due_date.errors %}<div class="small text-danger">{{ error }}</div>{% endfor %}</div>
+    <div class="col-md-2">{{ row.priority }}</div>
+    <div class="col-md-1 text-nowrap">
+        {% if row.done %}<span class="badge badge-success">Done</span>{% endif %}
+        {% if row.locked %}
+        <span class="text-muted" title="It already has a task. Mark it done on the meeting page instead."><i class="fas fa-lock"></i></span>
+        {% else %}
+        <button type="button" class="btn btn-sm btn-outline-danger remove-row" title="Remove"><i class="fas fa-times"></i></button>
+        <span class="d-none">{{ row.DELETE }}</span>
+        {% endif %}
+    </div>
+</div>

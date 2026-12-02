@@ -1,0 +1,128 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'meetings/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 meetings-page">
+    <a href="{% url 'meetings:list' %}" class="small"><i class="fas fa-arrow-left"></i> Meetings</a>
+
+    <div class="d-flex flex-wrap align-items-start mb-2">
+        <div class="mr-auto">
+            <div class="small text-muted">{{ meeting.number }} &middot; {{ meeting.meeting_type }}</div>
+            <h4 class="mb-1">{{ meeting.title }}</h4>
+            <div class="text-muted">
+                <i class="fas fa-calendar-alt"></i>
+                {{ meeting.meeting_date|date:"d/m/Y" }}{% if meeting.meeting_time %} {{ meeting.meeting_time|time:"H:i" }}{% endif %}
+                {% if meeting.location %}&nbsp; <i class="fas fa-map-marker-alt"></i> {{ meeting.location }}{% endif %}
+            </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center">
+            {% if meeting.is_final %}<span class="badge badge-success p-2 mr-2">Final</span>
+            {% else %}<span class="badge badge-warning p-2 mr-2">Draft</span>{% endif %}
+            <a href="{% url 'meetings:pdf' meeting.pk %}" target="_blank" class="btn btn-outline-danger btn-sm mr-2">
+                <i class="fas fa-file-pdf"></i> PDF</a>
+            {% if can_edit %}
+            <a href="{% url 'meetings:edit' meeting.pk %}" class="btn btn-outline-secondary btn-sm mr-2">
+                <i class="fas fa-edit"></i> Edit</a>
+            {% endif %}
+            {% if can_edit and not meeting.is_final %}
+            <form method="post" action="{% url 'meetings:finalise' meeting.pk %}" class="mr-2"
+                  onsubmit="return confirm('Finalise this meeting? Every action item becomes a task for its owner, who is notified. You can still edit the minutes afterwards.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-primary btn-sm">Finalise</button>
+            </form>
+            {% endif %}
+            {% if can_delete %}
+            <form method="post" action="{% url 'meetings:delete' meeting.pk %}"
+                  onsubmit="return confirm('Delete this meeting? {% if meeting.is_final %}The tasks already made from its action items stay in Tasks.{% else %}This cannot be undone.{% endif %}');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if not meeting.is_final %}
+    <div class="alert alert-warning py-2">Draft: no tasks have been created yet. They are made when the meeting is finalised.</div>
+    {% endif %}
+
+    <div class="card mb-2">
+        <div class="card-body py-2">
+            <div class="small text-muted mb-1">Attendees</div>
+            {% for a in attendees %}
+            <span class="badge {% if a.user_id %}badge-primary{% else %}badge-secondary{% endif %} p-2 mr-1 mb-1"
+                  {% if not a.user_id %}title="Outside the company"{% endif %}>{{ a.name }}{% if a.organisation %} ({{ a.organisation }}){% endif %}</span>
+            {% empty %}
+            <span class="text-muted">No attendees listed.</span>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if agenda_html %}
+    <div class="card mb-2">
+        <div class="card-body py-2">
+            <div class="small text-muted mb-1">Agenda</div>
+            <div class="rich-text">{{ agenda_html }}</div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="card mb-2">
+        <div class="card-body py-2">
+            <div class="small text-muted mb-1">Minutes</div>
+            {% if minutes_html %}<div class="rich-text">{{ minutes_html }}</div>
+            {% else %}<span class="text-muted">No minutes written yet.</span>{% endif %}
+        </div>
+    </div>
+
+    <div class="card mb-2">
+        <div class="card-body py-2">
+            <h6>Action items <span class="small text-muted">({{ open_count }} open of {{ items|length }})</span></h6>
+            {% if items %}
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead>
+                    <tr><th>Action</th><th style="width: 160px">Owner</th><th style="width: 100px">Due</th>
+                        <th style="width: 80px">Priority</th><th style="width: 80px">Status</th><th style="width: 110px"></th></tr>
+                    </thead>
+                    <tbody>
+                    {% for item in items %}
+                    <tr>
+                        <td>{{ item.description }}
+                            {% if item.task_id %}<a class="small ml-1" href="{% url 'task:taskdetail' item.task_id %}">task</a>{% endif %}
+                        </td>
+                        <td>{{ item.owner_name }}</td>
+                        <td {% if item.overdue %}class="text-danger font-weight-bold"{% endif %}>{{ item.due_date|date:"d/m/Y" }}</td>
+                        <td>{{ item.priority|title }}</td>
+                        <td>
+                            {% if item.status == 'done' %}<span class="badge badge-success">Done</span>
+                            {% elif item.overdue %}<span class="badge badge-danger">Overdue</span>
+                            {% else %}<span class="badge badge-warning">Open</span>{% endif %}
+                        </td>
+                        <td class="text-right">
+                            {% if item.can_change %}
+                            <form method="post" action="{% if item.status == 'open' %}{% url 'meetings:action_done' item.pk %}{% else %}{% url 'meetings:action_reopen' item.pk %}{% endif %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm {% if item.status == 'open' %}btn-outline-success{% else %}btn-link{% endif %} py-0">
+                                    {% if item.status == 'open' %}Mark done{% else %}Reopen{% endif %}</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}<span class="text-muted">No action items.</span>{% endif %}
+        </div>
+    </div>
+
+    {% include 'meetings/_previous.html' %}
+
+    <div class="small text-muted mb-3">
+        {% if meeting.next_meeting_at %}Next meeting: <strong>{{ meeting.next_meeting_at|date:"d/m/Y H:i" }}</strong> &middot;{% endif %}
+        Created by {{ created_by_name|default:"&mdash;" }} on {{ meeting.created_at|date:"d/m/Y H:i" }}
+        {% if meeting.finalised_at %}&middot; Finalised {{ meeting.finalised_at|date:"d/m/Y H:i" }}{% if finalised_by_name %} by {{ finalised_by_name }}{% endif %}{% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -7,6 +7,16 @@
             <a href="{% url 'task:tasklist' %}" id="sidebarTaskLink"><strong style="color:lightgreen">T</strong>ask</a>
         </li>
 
+        <!-- Minutes of meeting: for everybody; each user sees only their own meetings (staff see all) -->
+        <li>
+            <a href="#Meetings" data-toggle="collapse" id="sidebarMeetingsLink"><strong style="color:lightgreen">M</strong>eetings</a>
+            <ul id="Meetings" class="list-unstyled collapse">
+                <li><a href="{% url 'meetings:list' %}">All</a></li>
+                <li><a href="{% url 'meetings:actions' %}">My action items</a></li>
+                <li><a href="{% url 'meetings:new' %}">+ New meeting</a></li>
+            </ul>
+        </li>
+
          {% if user|user_in_department:"crm_user" %}
         <li>
             <a href="{% url 'crm-spa' %}"><strong style="color:lightgreen">C</strong>RM</a>

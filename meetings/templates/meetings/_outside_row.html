@@ -1,0 +1,8 @@
+<div class="form-row align-items-start mb-1 formset-row {% if row.DELETE.value %}d-none{% endif %}">
+    <div class="col-5">{{ row.name }}{% for error in row.name.errors %}<div class="small text-danger">{{ error }}</div>{% endfor %}</div>
+    <div class="col-5">{{ row.organisation }}{% for error in row.organisation.errors %}<div class="small text-danger">{{ error }}</div>{% endfor %}</div>
+    <div class="col-2">
+        <button type="button" class="btn btn-sm btn-outline-danger remove-row" title="Remove"><i class="fas fa-times"></i></button>
+        <span class="d-none">{{ row.DELETE }}</span>
+    </div>
+</div>

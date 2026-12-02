@@ -1,0 +1,161 @@
+{% extends 'home.html' %}
+
+{% block customcss %}
+{% include 'meetings/_styles.html' %}
+<style>
+    .attendee-list { max-height: 180px; overflow-y: auto; }
+    .attendee-list label { font-weight: normal; margin-bottom: 2px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 meetings-page">
+    <a href="{{ cancel_url }}" class="small"><i class="fas fa-arrow-left"></i> Back</a>
+    <h4>{% if meeting %}Edit {{ meeting.number }}{% else %}New Meeting{% endif %}
+        {% if meeting %}{% if meeting.is_final %}<span class="badge badge-success">Final</span>{% else %}<span class="badge badge-warning">Draft</span>{% endif %}{% endif %}
+    </h4>
+
+    {% if meeting.is_final %}
+    <div class="alert alert-info py-2">This meeting is final. A new action item gets its task right away, and changes to an existing one carry to its task.</div>
+    {% endif %}
+
+    {% if problems or form.errors or outside.total_error_count or rows.total_error_count %}
+    <div class="alert alert-danger py-2" id="formProblems">
+        {% for problem in problems %}<div>{{ problem }}</div>{% empty %}<div>Please correct the fields marked below.</div>{% endfor %}
+        {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+        {% for error in outside.non_form_errors %}<div>{{ error }}</div>{% endfor %}
+        {% for error in rows.non_form_errors %}<div>{{ error }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <form method="post" autocomplete="off" id="meetingForm">
+        {% csrf_token %}
+        <input type="hidden" name="finalise" id="finaliseFlag" value="0">
+
+        <div class="card mb-2">
+            <div class="card-body py-2">
+                <h6>Meeting</h6>
+                <div class="form-group mb-2">{% include 'meetings/_field.html' with field=form.title %}</div>
+                <div class="form-row">
+                    <div class="col-md-3 mb-2">{% include 'meetings/_field.html' with field=form.meeting_type %}</div>
+                    <div class="col-md-3 mb-2">{% include 'meetings/_field.html' with field=form.meeting_date %}</div>
+                    <div class="col-md-2 mb-2">{% include 'meetings/_field.html' with field=form.meeting_time %}</div>
+                    <div class="col-md-4 mb-2">{% include 'meetings/_field.html' with field=form.location %}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-2">
+            <div class="card-body py-2">
+                <h6>Attendees</h6>
+                <div class="row">
+                    <div class="col-md-5">
+                        <input type="text" id="attendeeSearch" class="form-control form-control-sm mb-1" placeholder="Type a name to search">
+                        <div class="attendee-list border rounded p-2">
+                            {% for box in form.attendees %}
+                            <div class="attendee-option"><label>{{ box.tag }} {{ box.choice_label }}</label></div>
+                            {% endfor %}
+                        </div>
+                        {% for error in form.attendees.errors %}<div class="small text-danger">{{ error }}</div>{% endfor %}
+                    </div>
+                    <div class="col-md-7">
+                        <div class="small text-muted mb-1">People from outside the company</div>
+                        {{ outside.management_form }}
+                        <div id="outside-rows">
+                            {% for row in outside %}{% include 'meetings/_outside_row.html' %}{% endfor %}
+                        </div>
+                        <template id="outside-template">{% with row=outside.empty_form %}{% include 'meetings/_outside_row.html' %}{% endwith %}</template>
+                        <button type="button" class="btn btn-sm btn-outline-secondary add-row" data-prefix="outside">
+                            <i class="fas fa-plus"></i> Add outside person</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-2">
+            <div class="card-body py-2">
+                <h6>Agenda and minutes</h6>
+                {% include 'meetings/_editor.html' with name='agenda' label='Agenda' html=agenda_html height='6rem' %}
+                {% include 'meetings/_editor.html' with name='minutes' label='Minutes (discussion and decisions)' html=minutes_html height='12rem' %}
+                <div class="form-row">
+                    <div class="col-md-4">{% include 'meetings/_field.html' with field=form.next_meeting_at %}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-2">
+            <div class="card-body py-2">
+                <div class="d-flex flex-wrap">
+                    <h6 class="mr-auto">Action items</h6>
+                    <span class="small text-muted">Each one becomes a task for its owner when the meeting is finalised</span>
+                </div>
+                {{ rows.management_form }}
+                <div id="items-rows">
+                    {% for row in rows %}{% include 'meetings/_item_row.html' %}{% endfor %}
+                </div>
+                <template id="items-template">{% with row=rows.empty_form %}{% include 'meetings/_item_row.html' %}{% endwith %}</template>
+                <button type="button" class="btn btn-sm btn-outline-secondary add-row" data-prefix="items">
+                    <i class="fas fa-plus"></i> Add action item</button>
+            </div>
+        </div>
+
+        {% include 'meetings/_previous.html' %}
+
+        <div class="d-flex justify-content-end mb-4">
+            <a href="{{ cancel_url }}" class="btn btn-link btn-sm mr-2">Cancel</a>
+            {# the page's forms disable their buttons while sending, so which button was used travels in finaliseFlag #}
+            <button type="submit" class="btn btn-sm mr-2 {% if meeting.is_final %}btn-primary{% else %}btn-outline-primary{% endif %}"
+                    onclick="document.getElementById('finaliseFlag').value = '0';">
+                {% if meeting.is_final %}Save changes{% else %}Save draft{% endif %}</button>
+            {% if not meeting.is_final %}
+            <button type="submit" class="btn btn-primary btn-sm"
+                    onclick="if (!confirm('Finalise this meeting? Every action item becomes a task for its owner, who is notified. You can still edit the minutes afterwards.')) { return false; } document.getElementById('finaliseFlag').value = '1';">
+                Save and finalise</button>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block javascripts %}
+{% include 'meetings/_editor_script.html' %}
+<script>
+    (function () {
+        var form = document.getElementById('meetingForm');
+
+        // add and remove rows (outside people, action items)
+        form.addEventListener('click', function (event) {
+            var add = event.target.closest('.add-row');
+            if (add) {
+                var prefix = add.dataset.prefix;
+                var total = document.getElementById('id_' + prefix + '-TOTAL_FORMS');
+                var html = document.getElementById(prefix + '-template').innerHTML.split('__prefix__').join(total.value);
+                var rows = document.getElementById(prefix + '-rows');
+                rows.insertAdjacentHTML('beforeend', html);
+                total.value = Number(total.value) + 1;
+                rows.lastElementChild.querySelector('input:not([type=hidden])').focus();
+                return;
+            }
+            var remove = event.target.closest('.remove-row');
+            if (remove) {
+                var row = remove.closest('.formset-row');
+                row.querySelector('input[name$="-DELETE"]').checked = true;
+                row.classList.add('d-none');
+            }
+        });
+
+        // search the list of people
+        var search = document.getElementById('attendeeSearch');
+        search.addEventListener('input', function () {
+            var wanted = search.value.trim().toLowerCase();
+            form.querySelectorAll('.attendee-option').forEach(function (option) {
+                option.classList.toggle('d-none', option.textContent.toLowerCase().indexOf(wanted) === -1);
+            });
+        });
+        // Enter in the search box must not save the meeting
+        search.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') { event.preventDefault(); }
+        });
+    })();
+</script>
+{% endblock %}

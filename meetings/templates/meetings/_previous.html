@@ -1,0 +1,16 @@
+{% if previous_items %}
+<div class="card mb-2">
+    <div class="card-body py-2">
+        <h6 class="mb-1">Still open from earlier meetings</h6>
+        <div class="small text-muted mb-1">For reference. These stay with the meeting they came from.</div>
+        <ul class="list-unstyled mb-0">
+            {% for item in previous_items %}
+            <li class="border-top py-1">{{ item.description }}
+                <div class="small text-muted">{{ item.owner_name }} &middot; due {{ item.due_date|date:"d/m/Y" }} &middot;
+                    <a href="{% url 'meetings:detail' item.meeting_id %}" target="_blank">{{ item.meeting.number }}</a></div>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+{% endif %}

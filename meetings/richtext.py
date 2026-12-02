@@ -31,6 +31,11 @@ LOOKS_LIKE_HTML = re.compile(
     r'<\s*/?\s*(p|div|br|b|strong|i|em|u|s|strike|del|ul|ol|li|h[1-6]|blockquote|pre|code|a|font)\b[^>]*>', re.IGNORECASE)
 
 
+# A single typed line leaves the editor with no tags at all, only & < > and double spaces written as
+# entities. That is HTML too: escaping it a second time would show "&amp;" on the page.
+EDITOR_ENTITY = re.compile(r'&(amp|lt|gt|nbsp);')
+
+
 def _safe_href(value):
     # Browsers ignore tabs, newlines and spaces inside a scheme ("java\tscript:"), so remove them first.
     compact = re.sub(r'[\x00-\x20]+', '', value or '')
@@ -113,7 +118,7 @@ def rich_html(value):
     from before the editor existed keeps its line breaks."""
     if is_blank(value):
         return ''
-    if not LOOKS_LIKE_HTML.search(value):
+    if not (LOOKS_LIKE_HTML.search(value) or EDITOR_ENTITY.search(value)):
         # One <div> per line, the shape the editor itself produces (so the result always has tags
         # and is never mistaken for plain text again).
         return ''.join(f'<div>{escape(line, quote=False) or "<br>"}</div>' for line in value.strip().splitlines())

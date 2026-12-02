@@ -1,4 +1,4 @@
-from django.db.models import Count, F, Func, Q, TextField, Value
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -7,24 +7,17 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from . import services
+from . import querysets, services
 from .api_serializers import ActionItemListSerializer, MeetingListSerializer, MeetingSerializer
 from .exports import excel_filename, generate_meetings_xlsx
-from .filters import OPEN_ITEM, MeetingFilter
+from .filters import MeetingFilter
 from .models import ActionItem, Meeting
 from .pdfs import build_minutes_pdf, pdf_filename
 from .permissions import (
-    IsMeetingUser, can_delete_meeting, can_edit_meeting, can_update_action_status, visible_meetings,
+    IsMeetingUser, can_delete_meeting, can_edit_meeting, can_update_action_status,
 )
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-
-
-def _without_tags(field):
-    """The agenda/minutes with their HTML tags removed, so a search for "li" or
-    "div" does not match every meeting."""
-    return Func(F(field), Value('<[^>]*>'), Value(' '), Value('g'), function='regexp_replace',
-                output_field=TextField())
 
 
 class MeetingViewSet(viewsets.ModelViewSet):
@@ -33,21 +26,12 @@ class MeetingViewSet(viewsets.ModelViewSet):
     meetings simply 404, like the rest of the API."""
     permission_classes = [IsMeetingUser]
     filterset_class = MeetingFilter
-    search_fields = ['number', 'title', 'agenda_text', 'minutes_text', 'location', 'attendees__name']
+    search_fields = querysets.SEARCH_FIELDS
 
     def get_queryset(self):
-        qs = Meeting.objects.select_related('created_by', 'finalised_by')
-        qs = visible_meetings(self.request.user, qs)
-        qs = qs.annotate(agenda_text=_without_tags('agenda'), minutes_text=_without_tags('minutes'))
+        qs = querysets.meetings_for(self.request.user)
         if self.action in ('list', 'excel'):
-            open_filter = OPEN_ITEM
-            return qs.annotate(
-                attendee_count=Count('attendees', distinct=True),
-                external_count=Count('attendees', filter=Q(attendees__user__isnull=True), distinct=True),
-                total_items=Count('action_items', distinct=True),
-                open_items=Count('action_items', filter=open_filter, distinct=True),
-            # Counting makes Django drop the model's default ordering, so say it here: newest first.
-            ).order_by('-meeting_date', '-id')
+            return querysets.with_counts(qs)
         return qs.prefetch_related('attendees', 'action_items__owner', 'action_items__task')
 
     def get_serializer_class(self):
@@ -97,31 +81,10 @@ class ActionItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
     serializer_class = ActionItemListSerializer
 
     def get_queryset(self):
-        user = self.request.user
-        visible = visible_meetings(user, Meeting.objects.all()).values('pk')
-        qs = ActionItem.objects.filter(meeting__in=visible).select_related('meeting', 'owner', 'task')
         params = self.request.query_params
-
-        owner = params.get('owner')
-        if owner == 'me':
-            qs = qs.filter(owner=user)
-        elif owner and owner.isdigit():
-            qs = qs.filter(owner_id=int(owner))
-
-        meeting = params.get('meeting')
-        if meeting and meeting.isdigit():
-            qs = qs.filter(meeting_id=int(meeting))
-
-        done = Q(is_done=True) | Q(task__is_closed=True)
-        status = params.get('status')
-        if status == 'open':
-            qs = qs.exclude(done)
-        elif status == 'done':
-            qs = qs.filter(done)
-
-        if params.get('overdue') in ('true', '1'):
-            qs = qs.exclude(done).filter(due_date__lt=timezone.now().date())
-        return qs.order_by('due_date', 'id')
+        return querysets.action_items(
+            self.request.user, owner=params.get('owner'), meeting=params.get('meeting'),
+            status=params.get('status'), overdue=params.get('overdue') in ('true', '1'))
 
     def _item_for_status_change(self, request, pk):
         item = get_object_or_404(self.get_queryset(), pk=pk)

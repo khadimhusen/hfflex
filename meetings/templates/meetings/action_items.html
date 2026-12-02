@@ -1,0 +1,78 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'meetings/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 meetings-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <a href="{% url 'meetings:list' %}" class="btn btn-link btn-sm"><i class="fas fa-arrow-left"></i> Meetings</a>
+            <h5 class="mb-0 mr-auto">Action Items</h5>
+            <div class="btn-group btn-group-sm">
+                <a href="?tab={{ tab }}" class="btn {% if only_mine %}btn-primary{% else %}btn-outline-primary{% endif %}">Only mine</a>
+                <a href="?tab={{ tab }}&amp;who=all" class="btn {% if not only_mine %}btn-primary{% else %}btn-outline-primary{% endif %}">Everyone I can see</a>
+            </div>
+        </div>
+        <div class="card-header pt-0 pb-0">
+            <ul class="nav nav-tabs card-header-tabs">
+                {% for key, label in tabs %}
+                <li class="nav-item">
+                    <a class="nav-link {% if tab == key %}active{% endif %}" href="?tab={{ key }}{% if not only_mine %}&amp;who=all{% endif %}">{{ label }}</a>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm">
+                    <thead class="thead-dark">
+                    <tr>
+                        <th>Action</th><th style="width: 220px">Meeting</th>
+                        {% if not only_mine %}<th style="width: 150px">Owner</th>{% endif %}
+                        <th style="width: 100px">Due</th><th style="width: 80px">Priority</th>
+                        <th style="width: 80px">Status</th><th style="width: 110px"></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for item in page_obj %}
+                    <tr>
+                        <td>{{ item.description }}</td>
+                        <td><a href="{% url 'meetings:detail' item.meeting_id %}">{{ item.meeting.number }}</a>
+                            <div class="small text-muted">{{ item.meeting.title }}</div></td>
+                        {% if not only_mine %}<td>{{ item.owner_name }}</td>{% endif %}
+                        <td {% if item.overdue %}class="text-danger font-weight-bold"{% endif %}>{{ item.due_date|date:"d/m/Y" }}</td>
+                        <td>{{ item.priority|title }}</td>
+                        <td>
+                            {% if item.status == 'done' %}<span class="badge badge-success">Done</span>
+                            {% elif item.overdue %}<span class="badge badge-danger">Overdue</span>
+                            {% else %}<span class="badge badge-warning">Open</span>{% endif %}
+                        </td>
+                        <td class="text-right">
+                            {% if item.status == 'open' and item.can_change %}
+                            <form method="post" action="{% url 'meetings:action_done' item.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="btn btn-sm btn-outline-success py-0">Mark done</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="{% if only_mine %}6{% else %}7{% endif %}" class="text-center text-muted py-4">
+                        {% if tab == 'open' %}Nothing open. Well done.{% elif tab == 'overdue' %}Nothing is overdue.{% else %}No finished action items yet.{% endif %}
+                    </td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if page_obj.paginator.num_pages > 1 %}
+            <div class="d-flex justify-content-between">
+                {% if page_obj.has_previous %}<a href="?tab={{ tab }}{% if not only_mine %}&amp;who=all{% endif %}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% else %}<span></span>{% endif %}
+                <span class="small">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}<a href="?tab={{ tab }}{% if not only_mine %}&amp;who=all{% endif %}&amp;page={{ page_obj.next_page_number }}">Next</a>{% else %}<span></span>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
