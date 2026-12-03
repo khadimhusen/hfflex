@@ -1,0 +1,107 @@
+{% load usage_tags %}{% usage_tracked as usage_on %}{% if usage_on %}
+<script>
+// Screen Time for the classic pages. It records only how long the person was actively at the
+// screen (tab visible and in focus, mouse / key / scroll / touch within the last two minutes)
+// and on which page and module; never what is typed or read. Same rules as the new app, so the
+// two add up. Reports once a minute and when the page is left.
+(function () {
+    var IDLE_MS = 120000, TICK_MS = 5000, FLUSH_MS = 60000, KEEP_SECONDS = 600;
+    var URL = '/api/usage/heartbeat/';
+    var CSRF = '{{ csrf_token|escapejs }}';
+    var MODULES = {
+        customer: 'Customer', itemmaster: 'Itemmaster', employee: 'Employee', bank: 'Bank',
+        task: 'Tasks', order: 'Order', preorder: 'Preorder', material: 'Material',
+        quality: 'Quality', marketing: 'Marketing', purchase: 'Purchase', manpower: 'ManPower',
+        quotation: 'Quotation', coa: 'COA', inkstore: 'Ink Store', documents: 'Documents',
+        resolutions: 'Resolutions', returnable: 'Returnable', planning: 'Planning',
+        dispatch: 'Dispatch', inward: 'Inward', stock: 'Stock'
+    };
+    var PRODUCTION = {
+        dispatch: 'Dispatch', inward: 'Inward', inwardlist: 'Inward', stock: 'Stock',
+        stocklist: 'Stock', prodreportlist: 'Production Report', newreport: 'Production Report',
+        inputedit: 'Production Report', outputedit: 'Production Report'
+    };
+
+    function moduleOf(parts) {
+        var first = parts[0] || '';
+        if (first === 'production') return PRODUCTION[parts[1]] || 'Production';
+        if (!first) return 'Dashboard';
+        return MODULES[first] || first.charAt(0).toUpperCase() + first.slice(1);
+    }
+
+    var parts = location.pathname.split('/').filter(Boolean);
+    var page = 'classic:/' + parts.join('/').replace(/\d+/g, '[id]');   // "classic:" tells it from the new app's pages
+    page = page.slice(0, 120);
+    var module = moduleOf(parts);
+
+    // The input time carries across page loads (a click that opens the next page was input).
+    var lastInput = 0;
+    try { lastInput = parseInt(sessionStorage.getItem('usageLastInput') || '0', 10) || 0; } catch (e) {}
+    var lastNoted = 0, lastTick = Date.now(), buffer = 0, flushing = false;
+
+    function noteInput() {
+        var now = Date.now();
+        if (now - lastNoted < 1000) return;
+        lastNoted = now;
+        lastInput = now;
+    }
+    ['mousemove', 'mousedown', 'keydown', 'scroll', 'wheel', 'touchstart', 'click'].forEach(function (name) {
+        window.addEventListener(name, noteInput, { passive: true, capture: true });
+    });
+
+    function tick() {
+        var now = Date.now();
+        var seconds = Math.min((now - lastTick) / 1000, (TICK_MS * 2) / 1000);   // a sleeping laptop is not credited
+        lastTick = now;
+        if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+        if (now - lastInput > IDLE_MS || !(seconds > 0)) return;
+        buffer += seconds;
+    }
+
+    function take() {
+        var whole = Math.floor(buffer);
+        if (whole < 1) return null;
+        buffer -= whole;
+        return { items: [{ page: page, module: module, seconds: whole }], seconds: whole };
+    }
+
+    function send(body, keepalive) {
+        return fetch(URL, {
+            method: 'POST', credentials: 'same-origin', keepalive: !!keepalive,
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+            body: JSON.stringify({ items: body.items })
+        });
+    }
+
+    function flush() {
+        if (flushing) return;
+        var body = take();
+        if (!body) return;
+        flushing = true;
+        send(body, false).then(function (response) {
+            if (!response.ok) throw new Error('not saved');
+            return response.json();
+        }).then(function (data) {
+            if (data && data.tracked === false) stop();
+        }).catch(function () {
+            if (buffer < KEEP_SECONDS) buffer += body.seconds;   // keep it for the next try
+        }).then(function () { flushing = false; });
+    }
+
+    function leave() {
+        tick();
+        try { sessionStorage.setItem('usageLastInput', String(lastInput)); } catch (e) {}
+        var body = take();
+        if (body) { try { send(body, true).catch(function () {}); } catch (e) {} }
+    }
+
+    var tickTimer = setInterval(tick, TICK_MS), flushTimer = setInterval(flush, FLUSH_MS);
+    function stop() { clearInterval(tickTimer); clearInterval(flushTimer); }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') { tick(); flush(); } else { lastTick = Date.now(); }
+    });
+    window.addEventListener('pagehide', leave);
+})();
+</script>
+{% endif %}

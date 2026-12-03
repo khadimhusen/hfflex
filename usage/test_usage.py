@@ -318,3 +318,35 @@ class MarketingActivityTests(UsageBase):
         services.record_beat(self.sales, [item(45)], now=now)
         rows, _ = self.rows()
         self.assertEqual((rows['utest_sales']['total_seconds'], rows['utest_sales']['active_days']), (45, 1))
+
+
+class ClassicPageTrackerTests(UsageBase):
+    """The old Django pages carry the same tracker, but only for people who are measured."""
+
+    def render(self, user, template='usage/tracker.html'):
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+        request = RequestFactory().get('/order/12/detail/')
+        request.user = user
+        return render_to_string(template, request=request)
+
+    def test_a_measured_person_gets_the_script(self):
+        html = self.render(self.ravi)
+        self.assertIn('/api/usage/heartbeat/', html)
+        self.assertIn('classic:/', html)
+
+    def test_a_machine_login_gets_nothing(self):
+        self.assertNotIn('heartbeat', self.render(self.operator))
+
+    def test_a_manager_linked_to_a_machine_is_measured(self):
+        self.assertIn('heartbeat', self.render(self.manager))
+
+    def test_nobody_logged_out_gets_it(self):
+        from django.contrib.auth.models import AnonymousUser
+        self.assertNotIn('heartbeat', self.render(AnonymousUser()))
+
+    def test_every_classic_page_includes_it(self):
+        from django.template.loader import get_template
+        for name in ('home.html', 'home2.html'):
+            source = get_template(name).template.source
+            self.assertIn("{% include 'usage/tracker.html' %}", source, name)
