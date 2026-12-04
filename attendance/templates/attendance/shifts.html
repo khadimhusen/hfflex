@@ -1,0 +1,104 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 attendance-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <h5 class="mb-0 mr-auto"><i class="fas fa-business-time mr-2 text-primary"></i>Shift Roster</h5>
+            {% include 'attendance/_nav.html' with here='shifts' %}
+            <a href="{% url 'attendance:shift_give' %}?next={{ request.get_full_path|urlencode }}{% if tab == 'date' %}&amp;from={{ day|date:'Y-m-d' }}{% endif %}"
+               class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Give a shift</a>
+        </div>
+
+        <div class="card-header pt-0 pb-0">
+            <ul class="nav nav-tabs card-header-tabs">
+                <li class="nav-item"><a class="nav-link {% if tab == 'date' %}active{% endif %}" href="?tab=date">On a date</a></li>
+                <li class="nav-item"><a class="nav-link {% if tab == 'all' %}active{% endif %}" href="?tab=all">All assignments</a></li>
+            </ul>
+        </div>
+
+        <div class="card-body">
+        {% if tab == 'date' %}
+            <form method="get" class="form-inline mb-3">
+                <a class="btn btn-sm btn-outline-secondary mr-1" href="?date={{ previous|date:'Y-m-d' }}">&lsaquo;</a>
+                <input type="date" name="date" value="{{ day|date:'Y-m-d' }}" class="form-control form-control-sm mr-1" onchange="this.form.submit()">
+                <a class="btn btn-sm btn-outline-secondary mr-2" href="?date={{ next_day|date:'Y-m-d' }}">&rsaquo;</a>
+                <a class="btn btn-sm btn-link mr-3 {% if day == today %}disabled{% endif %}" href="?date={{ today|date:'Y-m-d' }}">Today</a>
+                <input type="text" name="q" value="{{ search }}" class="form-control form-control-sm mr-1" placeholder="Search name or code">
+                <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-search"></i></button>
+            </form>
+            <div class="mb-2">{% for label, count in counts %}<span class="att-chip">{{ label }}: {{ count }}</span>{% endfor %}</div>
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark">
+                    <tr><th>Code</th><th>Worker</th><th>Shift on {{ day|date:'d/m/Y' }}</th><th>Why</th><th style="width: 60px"></th></tr>
+                    </thead>
+                    <tbody>
+                    {% for r in rows %}
+                    <tr>
+                        <td>{{ r.worker.emp_code|default_if_none:'' }}</td>
+                        <td><a href="{% url 'attendance:person' %}?worker={{ r.worker.pk }}&amp;month={{ day|date:'Y-m' }}">{{ r.worker.worker_name }}</a></td>
+                        <td>{{ r.shift|default:'&mdash;' }}</td>
+                        <td class="text-muted">
+                            {% if r.source == 'range' %}Assigned {{ r.entry.from_date|date:'d/m/Y' }} to {{ r.entry.to_date|date:'d/m/Y' }}
+                            {% elif r.source == 'carried' %}Last assigned {{ r.entry.from_date|date:'d/m/Y' }} to {{ r.entry.to_date|date:'d/m/Y' }}
+                            {% elif r.source == 'usual' %}Usual shift
+                            {% else %}Not set{% endif %}
+                        </td>
+                        <td>
+                            <a class="btn btn-sm btn-outline-secondary py-0" title="Give {{ r.worker.worker_name }} a shift"
+                               href="{% url 'attendance:shift_give' %}?worker={{ r.worker.pk }}&amp;from={{ day|date:'Y-m-d' }}&amp;next={{ request.get_full_path|urlencode }}">
+                                <i class="fas fa-calendar-plus"></i></a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="text-center text-muted py-4">No workers.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <form method="get" class="form-inline mb-3">
+                <input type="hidden" name="tab" value="all">
+                <label class="small mr-1" for="att-worker">Worker</label>
+                <select id="att-worker" name="worker" class="form-control form-control-sm" onchange="this.form.submit()">
+                    <option value="">Everyone</option>
+                    {% for pk, label in workers %}<option value="{{ pk }}" {% if worker.pk == pk %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </form>
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark">
+                    <tr><th>Code</th><th>Worker</th><th>From</th><th>To</th><th>Shift</th><th style="width: 60px"></th></tr>
+                    </thead>
+                    <tbody>
+                    {% for e in entries %}
+                    <tr>
+                        <td>{{ e.worker.emp_code|default_if_none:'' }}</td>
+                        <td>{{ e.worker.worker_name }}</td>
+                        <td>{{ e.from_date|date:'d/m/Y' }}</td>
+                        <td>{{ e.to_date|date:'d/m/Y' }}</td>
+                        <td>{{ e.get_shift_display }}</td>
+                        <td>
+                            <form method="post" action="{% url 'attendance:shift_remove' e.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger py-0" title="Remove this entry"
+                                        onclick="return confirm('Remove this entry? Its days go back to the entry before it and are worked out again.')">
+                                    <i class="fas fa-trash"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6" class="text-center text-muted py-4">No shifts given yet.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -18,7 +18,12 @@ PUNCH_STATUSES = (AttendanceDay.PRESENT, AttendanceDay.HALF, AttendanceDay.REVIE
 
 
 class AttendanceError(ValueError):
-    """Something the person using the screen must fix; the message is shown to them."""
+    """Something the person using the screen must fix; the message is shown to them.
+    field names the input that is wrong, when one is."""
+
+    def __init__(self, message, field='detail'):
+        super().__init__(message)
+        self.field = field
 
 
 # ---- worker codes ---------------------------------------------------------------
@@ -307,6 +312,18 @@ def remove_assignment(entry):
     worker, start = entry.worker, entry.from_date
     entry.delete()
     return rebuild_since(worker, start)
+
+
+@transaction.atomic
+def set_usual_shift(worker, shift):
+    """Set the shift a worker normally works (blank clears it) and work this month's days out again
+    with it. Days of earlier months, and days corrected by hand, are left as they are."""
+    if shift and shift not in shifts.BY_KEY:
+        raise AttendanceError('Choose one of the shifts.', 'shift')
+    worker.default_shift = shift
+    worker.save(update_fields=['default_shift'])
+    today = date_type.today()
+    return rebuild_days(worker, today.replace(day=1), today)
 
 
 def session_day(first, shift_on):

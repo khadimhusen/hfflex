@@ -1,0 +1,51 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 attendance-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <h5 class="mb-0 mr-auto"><i class="fas fa-fingerprint mr-2 text-primary"></i>Punch Log</h5>
+            {% include 'attendance/_nav.html' with here='punches' %}
+        </div>
+        <div class="card-header pt-0 pb-0">
+            <ul class="nav nav-tabs card-header-tabs">
+                <li class="nav-item"><a class="nav-link" href="{% url 'attendance:punches' %}">All punches</a></li>
+                <li class="nav-item"><a class="nav-link active" href="{% url 'attendance:unknown' %}">Unknown codes
+                    {% if codes %}<span class="badge badge-warning">{{ codes|length }}</span>{% endif %}</a></li>
+            </ul>
+        </div>
+        <div class="card-body">
+            <div class="alert alert-info py-2 small">These codes punched on a reader but no worker has them. Give a code to its
+                worker, or add it to the worker's record and press Relink to attach the punches and build their days.</div>
+            <form method="post" action="{% url 'attendance:relink' %}" class="mb-3">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-link"></i> Relink punches</button>
+            </form>
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark"><tr><th>Code</th><th class="text-right">Punches</th><th>First</th><th>Last</th><th></th></tr></thead>
+                    <tbody>
+                    {% for u in codes %}
+                    <tr>
+                        <td>{{ u.emp_code }}</td>
+                        <td class="text-right">{{ u.punches }}</td>
+                        <td>{{ u.first|date:'d/m/Y H:i' }}</td>
+                        <td>{{ u.last|date:'d/m/Y H:i' }}</td>
+                        <td class="nowrap">
+                            <a class="btn btn-sm btn-link py-0" href="{% url 'attendance:punches' %}?search={{ u.emp_code|urlencode }}&amp;unmatched=true">Show punches</a>
+                            <a class="btn btn-sm btn-outline-primary py-0" href="{% url 'attendance:assign_code' %}?code={{ u.emp_code|urlencode }}">
+                                <i class="fas fa-user-plus"></i> Give to a worker</a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="text-center text-muted py-4">Every punch belongs to a worker.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

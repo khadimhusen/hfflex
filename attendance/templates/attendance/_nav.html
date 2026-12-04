@@ -1,0 +1,8 @@
+{# The five attendance pages; "here" names the one being shown. #}
+<div class="btn-group btn-group-sm mr-3" role="group">
+    <a href="{% url 'attendance:daily' %}" class="btn {% if here == 'daily' %}btn-primary{% else %}btn-outline-primary{% endif %}">Daily</a>
+    <a href="{% url 'attendance:person' %}" class="btn {% if here == 'person' %}btn-primary{% else %}btn-outline-primary{% endif %}">Person</a>
+    <a href="{% url 'attendance:month' %}" class="btn {% if here == 'month' %}btn-primary{% else %}btn-outline-primary{% endif %}">Month sheet</a>
+    <a href="{% url 'attendance:shifts' %}" class="btn {% if here == 'shifts' %}btn-primary{% else %}btn-outline-primary{% endif %}">Shift roster</a>
+    <a href="{% url 'attendance:punches' %}" class="btn {% if here == 'punches' %}btn-primary{% else %}btn-outline-primary{% endif %}">Punch log</a>
+</div>

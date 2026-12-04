@@ -1,4 +1,5 @@
 {% load extra_tag %}
+{% load attendance_tags %}
 <div class="sidebar sidebar-dark bg-dark">
 
     <ul class="list-unstyled">
@@ -16,6 +17,20 @@
                 <li><a href="{% url 'meetings:new' %}">+ New meeting</a></li>
             </ul>
         </li>
+
+        <!-- Attendance: HR only (staff, superusers, the 'hr' department) -->
+        {% if user|can_see_attendance %}
+        <li>
+            <a href="#Attendance" data-toggle="collapse" id="sidebarAttendanceLink"><strong style="color:lightgreen">A</strong>ttendance</a>
+            <ul id="Attendance" class="list-unstyled collapse">
+                <li><a href="{% url 'attendance:daily' %}">Daily</a></li>
+                <li><a href="{% url 'attendance:person' %}">Person</a></li>
+                <li><a href="{% url 'attendance:month' %}">Month sheet</a></li>
+                <li><a href="{% url 'attendance:shifts' %}">Shift roster</a></li>
+                <li><a href="{% url 'attendance:punches' %}">Punch log</a></li>
+            </ul>
+        </li>
+        {% endif %}
 
          {% if user|user_in_department:"crm_user" %}
         <li>

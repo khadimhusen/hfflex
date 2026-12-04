@@ -1,0 +1,23 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container mt-3 attendance-page" style="max-width: 560px">
+    <div class="card shadow-sm">
+        <div class="card-header"><h5 class="mb-0">Give code {{ entry.emp_code }} to a worker</h5></div>
+        <div class="card-body">
+            <p class="small text-muted">{{ entry.punches }} punch{{ entry.punches|pluralize:'es' }} came in with this code and
+                have no worker. They are attached to the worker you choose, and that worker's days are built.
+                Workers with no code are listed first.</p>
+            <form method="post" autocomplete="off">
+                {% csrf_token %}
+                <input type="hidden" name="code" value="{{ entry.emp_code }}">
+                {% include 'attendance/_form.html' %}
+                <button type="submit" class="btn btn-primary btn-sm">Give the code</button>
+                <a class="btn btn-link btn-sm" href="{% url 'attendance:unknown' %}">Cancel</a>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container mt-3 attendance-page" style="max-width: 640px">
+    <div class="card shadow-sm">
+        <div class="card-header"><h5 class="mb-0">Fetch punches from eTimeOffice</h5></div>
+        <div class="card-body">
+            <p class="small text-muted">Up to {{ max_days }} days at a time. Punches already stored are skipped, so fetching twice is safe.</p>
+            {% if result %}
+            <div class="alert alert-success py-2">
+                {{ result.received }} punches fetched &middot; <strong>{{ result.created }} new</strong> &middot;
+                {{ result.duplicates }} already stored &middot; {{ result.unmatched }} from codes no worker has (see
+                <a href="{% url 'attendance:unknown' %}">Unknown codes</a>) &middot; {{ result.invalid }} could not be read
+            </div>
+            {% endif %}
+            <form method="post" autocomplete="off">
+                {% csrf_token %}
+                {% include 'attendance/_form.html' %}
+                <button type="submit" class="btn btn-primary btn-sm">Fetch</button>
+                <a class="btn btn-link btn-sm" href="{% url 'attendance:punches' %}">Back to the punch log</a>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

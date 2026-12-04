@@ -1,0 +1,115 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 attendance-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <h5 class="mb-0 mr-auto"><i class="fas fa-fingerprint mr-2 text-primary"></i>Punch Log</h5>
+            {% include 'attendance/_nav.html' with here='punches' %}
+            <a href="{% url 'attendance:punch_fetch' %}" class="btn btn-outline-secondary btn-sm mr-2"><i class="fas fa-cloud-download-alt"></i> Fetch now</a>
+            <a href="{% url 'attendance:punch_import' %}" class="btn btn-outline-secondary btn-sm mr-2"><i class="fas fa-file-upload"></i> Import CSV</a>
+            <a href="{% url 'attendance:punch_new' %}?next={{ request.get_full_path|urlencode }}" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Add punch</a>
+        </div>
+
+        <div class="card-header pt-0 pb-0">
+            <ul class="nav nav-tabs card-header-tabs">
+                <li class="nav-item"><a class="nav-link active" href="{% url 'attendance:punches' %}">All punches</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'attendance:unknown' %}">Unknown codes
+                    {% if unknown_count %}<span class="badge badge-warning">{{ unknown_count }}</span>{% endif %}</a></li>
+            </ul>
+        </div>
+
+        <div class="card-body">
+            <form method="get" autocomplete="off" class="form-row align-items-end mb-3">
+                <div class="col-md-3"><label class="small mb-1">Search name or code</label>
+                    <input type="text" name="search" value="{{ filters.search }}" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="small mb-1">From</label>
+                    <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="small mb-1">To</label>
+                    <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="small mb-1">Source</label>
+                    <select name="source" class="form-control form-control-sm">
+                        <option value="">All</option>
+                        {% for value, label in sources %}<option value="{{ value }}" {% if filters.source == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select></div>
+                <div class="col-md-3">
+                    <label class="small mr-2"><input type="checkbox" name="unmatched" value="true" {% if filters.unmatched %}checked{% endif %}> Only unknown codes</label>
+                    <label class="small mr-2"><input type="checkbox" name="hide_deleted" value="1" {% if filters.hide_deleted %}checked{% endif %}> Hide deleted</label>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-search"></i> Filter</button>
+                    <a href="{% url 'attendance:punches' %}" class="btn btn-link btn-sm">Clear</a>
+                </div>
+            </form>
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark">
+                    <tr><th>Punched at</th><th>Code</th><th>Worker</th><th>Shift</th><th style="width: 150px">Related</th><th>Source</th><th>Note</th><th style="width: 60px"></th></tr>
+                    </thead>
+                    <tbody>
+                    {% for p in page_obj %}
+                    <tr class="{% if p.ignored %}row-deleted{% endif %}">
+                        <td class="nowrap">{{ p.punched_at|date:'d/m/Y H:i' }}</td>
+                        <td>{{ p.emp_code }}</td>
+                        <td>{% if p.worker %}{{ p.worker.worker_name }}{% else %}<span class="badge badge-warning">Unknown code</span>{% endif %}</td>
+                        <td>{{ p.kind.shift }}</td>
+                        <td>
+                            {% if p.ignored %}<span class="badge badge-secondary">Deleted</span>
+                            {% else %}
+                            <form method="post" action="{% url 'attendance:punch_role' p.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <select name="role" class="form-control form-control-sm" onchange="this.form.submit()"
+                                        title="This punch counts as" aria-label="This punch counts as">
+                                    {% for value, label in role_choices %}
+                                    <option value="{{ value }}" {% if p.role == value %}selected{% endif %}>{% if not value %}{{ p.kind.role_display|default:'Automatic' }}{% if not p.role %} (automatic){% else %}: automatic{% endif %}{% else %}{{ label }}{% if p.role == value %} (set){% endif %}{% endif %}</option>
+                                    {% endfor %}
+                                </select>
+                            </form>
+                            {% endif %}
+                        </td>
+                        <td>{{ p.get_source_display }}{% if p.created_by %}<span class="small text-muted"> &middot; {{ p.created_by.get_full_name|default:p.created_by.username }}</span>{% endif %}</td>
+                        <td class="small">{{ p.device }}{% if p.device and p.note %} &middot; {% endif %}{{ p.note }}</td>
+                        <td class="actions">
+                            {% if p.ignored %}
+                            <form method="post" action="{% url 'attendance:punch_restore' p.pk %}">
+                                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="btn btn-sm btn-outline-primary py-0" title="Bring this punch back into the calculation"><i class="fas fa-trash-restore"></i></button>
+                            </form>
+                            {% else %}
+                            <form method="post" action="{% url 'attendance:punch_delete' p.pk %}">
+                                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger py-0" title="Delete this punch from the calculation"
+                                        onclick="return confirm('{{ p.emp_code|escapejs }} at {{ p.punched_at|date:'d/m/Y H:i' }}: leave it out of the calculation? It can be brought back.')"><i class="fas fa-trash"></i></button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">No punches found.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if page_obj.paginator.num_pages > 1 %}
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="small">{{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ page_obj.paginator.count }}</span>
+                <ul class="pagination pagination-sm mb-0">
+                    {% if page_obj.has_previous %}
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page=1">First</a></li>
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page={{ page_obj.previous_page_number }}">Previous</a></li>
+                    {% endif %}
+                    <li class="page-item active"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+                    {% if page_obj.has_next %}
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page={{ page_obj.next_page_number }}">Next</a></li>
+                    <li class="page-item"><a class="page-link" href="?{{ query }}&amp;page={{ page_obj.paginator.num_pages }}">Last</a></li>
+                    {% endif %}
+                </ul>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

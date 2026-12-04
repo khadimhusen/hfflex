@@ -1,0 +1,100 @@
+{% extends 'home.html' %}
+{% load attendance_tags %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 attendance-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <h5 class="mb-0 mr-auto"><i class="fas fa-user-check mr-2 text-primary"></i>Worker Attendance</h5>
+            {% include 'attendance/_nav.html' with here='daily' %}
+        </div>
+
+        <div class="card-body">
+            <div class="d-flex align-items-center flex-wrap mb-3">
+                <form method="get" class="form-inline mr-auto">
+                    <a class="btn btn-sm btn-outline-secondary mr-1" href="?date={{ previous|date:'Y-m-d' }}">&lsaquo;</a>
+                    <input type="date" name="date" value="{{ day|date:'Y-m-d' }}" class="form-control form-control-sm mr-1"
+                           onchange="this.form.submit()">
+                    <a class="btn btn-sm btn-outline-secondary mr-2" href="?date={{ next_day|date:'Y-m-d' }}">&rsaquo;</a>
+                    <a class="btn btn-sm btn-link {% if day == today %}disabled{% endif %}" href="?date={{ today|date:'Y-m-d' }}">Today</a>
+                    <strong class="mr-3">{{ day|date:'l, d/m/Y' }}</strong>
+                    <input type="hidden" name="status" value="{{ status }}">
+                    <input type="text" name="q" value="{{ search }}" class="form-control form-control-sm mr-1" placeholder="Search name or code">
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-search"></i></button>
+                </form>
+                <form method="post" action="{% url 'attendance:mark_absent' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="btn btn-sm btn-outline-danger" {% if not can_mark_absent %}disabled{% endif %}
+                            onclick="return confirm('Everyone with nothing marked on {{ day|date:'d/m/Y' }} becomes Absent (or Holiday, when it is on the holiday list). Continue?')">
+                        <i class="fas fa-user-slash"></i> Mark remaining absent</button>
+                </form>
+            </div>
+
+            <div class="mb-2">
+                {% for chip in chips %}
+                <a class="att-chip {% if status == chip.key %}active{% endif %}" href="{{ chip.url }}">{{ chip.label }}: {{ chip.count }}</a>
+                {% endfor %}
+                <span class="small text-muted">Showing {{ rows|length }} of {{ total }}</span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark">
+                    <tr>
+                        <th>Code</th><th>Worker</th><th>Status</th><th>Shift</th><th>In</th><th>Out</th>
+                        <th class="text-right">Break</th><th class="text-right">Hours</th><th class="text-right">OT</th>
+                        <th>Remarks</th><th style="width: 170px">Mark</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for worker, row in rows %}
+                    <tr class="{% if row.status == 'review' %}row-review{% endif %}">
+                        <td>{{ worker.emp_code|default_if_none:'' }}</td>
+                        <td><a href="{% url 'attendance:person' %}?worker={{ worker.pk }}&amp;month={{ month }}">{{ worker.worker_name }}</a></td>
+                        <td class="nowrap">
+                            {% if row %}<span class="att-status s-{{ row.status }}">{{ row.get_status_display }}</span>
+                            {% else %}<span class="text-muted">Not marked</span>{% endif %}
+                            {% if row.status == 'review' %}
+                            <a class="btn btn-sm btn-warning py-0 px-1" title="Add manual log entry" aria-label="Add manual log entry"
+                               href="{% url 'attendance:punch_new' %}?worker={{ worker.pk }}&amp;date={{ day|date:'Y-m-d' }}&amp;next={{ request.get_full_path|urlencode }}">
+                                <i class="fas fa-plus"></i></a>
+                            {% endif %}
+                            {% if row.is_manual %}<i class="fas fa-pen text-muted ml-1" title="Set by hand"></i>{% endif %}
+                        </td>
+                        <td>{{ row.shift }}</td>
+                        <td class="nowrap">{{ row.in_time|clock:day }}</td>
+                        <td class="nowrap">{{ row.out_time|clock:day }}</td>
+                        <td class="text-right" {% if row.break_start %}title="{{ row.break_start|clock:day }} - {{ row.break_end|clock:day }}"{% endif %}>{{ row.break_minutes|hours }}</td>
+                        <td class="text-right">{{ row.worked_minutes|hours }}</td>
+                        <td class="text-right">{{ row.overtime_minutes|hours }}</td>
+                        <td>{{ row.remarks }}</td>
+                        <td class="nowrap">
+                            <form method="post" action="{% url 'attendance:mark' worker.pk day|date:'Y-m-d' %}" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <select name="status" class="form-control form-control-sm d-inline-block" style="width: 110px"
+                                        onchange="this.form.submit()" aria-label="Mark {{ worker.worker_name }}">
+                                    <option value="">Mark...</option>
+                                    {% for value, label in statuses %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                                </select>
+                            </form>
+                            <a class="btn btn-sm btn-outline-secondary" title="Edit times and remarks"
+                               href="{% url 'attendance:day' worker.pk day|date:'Y-m-d' %}?next={{ request.get_full_path|urlencode }}">
+                                <i class="fas fa-edit"></i></a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="11" class="text-center text-muted py-4">
+                        {% if total %}No workers match.{% else %}No workers on the roster for this date.{% endif %}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -36,6 +36,7 @@ urlpatterns = [
                   path('ckeditor5/', include('django_ckeditor_5.urls')),
                   path('resolutions/', include('resolutions.urls')),
                   path('meetings/', include('meetings.urls')),
+                  path('attendance/', include('attendance.urls')),
                   path('permisiondenid/', views.noaccess, name='noaccess'),
                   path('api-auth/', include('rest_framework.urls')),
                   path('returnable/', include('returnable.urls')),

@@ -1,0 +1,149 @@
+{% extends 'home.html' %}
+{% load attendance_tags %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 attendance-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <h5 class="mb-0 mr-auto"><i class="fas fa-user-clock mr-2 text-primary"></i>Person Attendance</h5>
+            {% include 'attendance/_nav.html' with here='person' %}
+        </div>
+
+        <div class="card-body">
+            <form method="get" class="form-inline mb-3">
+                <input type="hidden" name="tab" value="{{ tab }}">
+                <label class="small mr-1" for="att-worker">Worker</label>
+                <select id="att-worker" name="worker" class="form-control form-control-sm mr-3" onchange="this.form.submit()">
+                    <option value="">Choose a worker</option>
+                    {% for pk, label in workers %}<option value="{{ pk }}" {% if worker.pk == pk %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+                <a class="btn btn-sm btn-outline-secondary mr-1" href="?worker={{ worker.pk|default:'' }}&amp;month={{ previous }}&amp;tab={{ tab }}">&lsaquo;</a>
+                <select name="month" class="form-control form-control-sm mr-1" onchange="this.form.submit()" aria-label="Month">
+                    {% for value, when in months %}<option value="{{ value }}" {% if value == month %}selected{% endif %}>{{ when|date:'F Y' }}</option>{% endfor %}
+                </select>
+                <a class="btn btn-sm btn-outline-secondary mr-1" href="?worker={{ worker.pk|default:'' }}&amp;month={{ following }}&amp;tab={{ tab }}">&rsaquo;</a>
+                <a class="btn btn-sm btn-link mr-3 {% if month == this_month %}disabled{% endif %}" href="?worker={{ worker.pk|default:'' }}&amp;month={{ this_month }}&amp;tab={{ tab }}">This month</a>
+                <label class="small mr-1" for="att-show">Show</label>
+                <select id="att-show" name="show" class="form-control form-control-sm" onchange="this.form.submit()"
+                        {% if not worker or tab != 'days' %}disabled{% endif %}>
+                    {% for value, label in show_choices %}<option value="{{ value }}" {% if value == show %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </form>
+
+            {% if not worker %}
+            <p class="text-center text-muted py-4">Choose a worker to see their month, day by day.</p>
+            {% else %}
+            <div class="mb-2">
+                {% for chip in chips %}
+                <a class="att-chip {% if show == chip.key %}active{% endif %}" href="{{ chip.url }}">{{ chip.label }}: {{ chip.count }}</a>
+                {% endfor %}
+            </div>
+            <div class="d-flex align-items-center flex-wrap mb-3">
+                <div class="mr-4">
+                    <strong>{{ worker.worker_name }}</strong>{% if worker.emp_code %} ({{ worker.emp_code }}){% endif %}
+                    {% if not worker.is_active %}<span class="text-danger">&mdash; has left</span>{% endif %}
+                    &middot; Hours {{ data.worked_minutes|hours|default:'0:00' }}
+                    &middot; Overtime {{ data.overtime_minutes|hours|default:'0:00' }}
+                    &middot; Paid days {{ data.paid_days }}
+                </div>
+                <form method="post" action="{% url 'attendance:person_shift' %}" class="form-inline">
+                    {% csrf_token %}
+                    <input type="hidden" name="worker" value="{{ worker.pk }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <label class="small mr-1" for="att-usual">Usual shift</label>
+                    <select id="att-usual" name="shift" class="form-control form-control-sm" onchange="this.form.submit()">
+                        {% for value, label in usual_choices %}<option value="{{ value }}" {% if value == worker.default_shift %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                </form>
+            </div>
+
+            <ul class="nav nav-tabs mb-3">
+                <li class="nav-item"><a class="nav-link {% if tab == 'days' %}active{% endif %}" href="?worker={{ worker.pk }}&amp;month={{ month }}">Days</a></li>
+                <li class="nav-item"><a class="nav-link {% if tab == 'log' %}active{% endif %}" href="?worker={{ worker.pk }}&amp;month={{ month }}&amp;tab=log">Punch log
+                    <span class="badge badge-secondary">{{ punch_count }}</span></a></li>
+            </ul>
+
+            {% if tab == 'days' %}
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark">
+                    <tr>
+                        <th>Date</th><th>Day</th><th>Status</th><th>Shift</th><th>In</th><th>Break On</th><th>Break Off</th>
+                        <th class="text-right">Break Time</th><th>Out</th><th class="text-right">Work Hours</th>
+                        <th class="text-right">OT</th><th class="text-right">Punch Count</th><th>Remark</th><th></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for entry in days %}
+                    <tr class="{% if entry.row.status == 'review' %}row-review{% elif entry.date == today %}row-today{% elif entry.kind == 'not_employed' or entry.kind == 'future' %}row-muted{% endif %}">
+                        <td>{{ entry.date|date:'d/m' }}</td>
+                        <td class="{% if entry.date|date:'D' == 'Sun' %}text-danger{% endif %}">{{ entry.date|date:'D' }}</td>
+                        <td class="nowrap">
+                            {% if entry.row %}<span class="att-status s-{{ entry.row.status }}">{{ entry.row.get_status_display }}</span>
+                            {% elif entry.kind == 'holiday' %}<span class="att-status s-holiday">Holiday</span>
+                            {% elif entry.kind == 'not_marked' %}<span class="text-muted">Not marked</span>{% endif %}
+                            {% if entry.row.status == 'review' %}
+                            <a class="btn btn-sm btn-warning py-0 px-1" title="Add manual log entry" aria-label="Add manual log entry"
+                               href="{% url 'attendance:punch_new' %}?worker={{ worker.pk }}&amp;date={{ entry.date|date:'Y-m-d' }}&amp;next={{ request.get_full_path|urlencode }}">
+                                <i class="fas fa-plus"></i></a>
+                            {% endif %}
+                            {% if entry.row.is_manual %}<i class="fas fa-pen text-muted ml-1" title="Set by hand"></i>{% endif %}
+                        </td>
+                        <td>{{ entry.row.shift }}</td>
+                        <td class="nowrap">{{ entry.row.in_time|clock:entry.date }}</td>
+                        <td class="nowrap">{{ entry.row.break_start|clock:entry.date }}</td>
+                        <td class="nowrap">{{ entry.row.break_end|clock:entry.date }}</td>
+                        <td class="text-right">{{ entry.row.break_minutes|hours }}</td>
+                        <td class="nowrap">{{ entry.row.out_time|clock:entry.date }}</td>
+                        <td class="text-right">{{ entry.row.worked_minutes|hours }}</td>
+                        <td class="text-right">{{ entry.row.overtime_minutes|hours }}</td>
+                        <td class="text-right" title="{% for p in entry.punches %}{{ p.punched_at|clock:entry.date }}{% if not forloop.last %}, {% endif %}{% endfor %}">{% if entry.punches %}{{ entry.punches|length }}{% endif %}</td>
+                        <td>{% if entry.row %}{{ entry.row.remarks }}{% elif entry.kind == 'holiday' %}Holiday: {{ entry.holiday }}{% elif entry.kind == 'not_employed' %}Not employed{% endif %}</td>
+                        <td>
+                            {% if entry.employed %}
+                            <a class="btn btn-sm btn-outline-secondary py-0" title="Mark or edit this day"
+                               href="{% url 'attendance:day' worker.pk entry.date|date:'Y-m-d' %}?next={{ request.get_full_path|urlencode }}">
+                                <i class="fas fa-edit"></i></a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="14" class="text-center text-muted py-4">No days match.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small">{{ log|length }} punch{{ log|length|pluralize:'es' }}, oldest first.</p>
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm">
+                    <thead class="thead-dark">
+                    <tr><th>#</th><th>Date</th><th>Day</th><th>Time</th><th>Related</th><th>Source</th><th>Device</th><th>Note</th><th>Added by</th></tr>
+                    </thead>
+                    <tbody>
+                    {% for p in log %}
+                    <tr class="{% if p.ignored %}row-muted{% endif %}">
+                        <td class="text-muted">{{ forloop.counter }}</td>
+                        <td>{{ p.punched_at|date:'d/m/Y' }}</td>
+                        <td>{{ p.punched_at|date:'D' }}</td>
+                        <td>{{ p.punched_at|date:'H:i' }}</td>
+                        <td>{{ p.kind.role_display }}</td>
+                        <td>{{ p.get_source_display }}</td>
+                        <td>{{ p.device }}</td>
+                        <td>{{ p.note }}</td>
+                        <td>{% if p.created_by %}{{ p.created_by.get_full_name|default:p.created_by.username }}{% endif %}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="text-center text-muted py-4">No punches this month.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

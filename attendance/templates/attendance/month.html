@@ -1,0 +1,66 @@
+{% extends 'home.html' %}
+{% load attendance_tags %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3 attendance-page">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center flex-wrap">
+            <h5 class="mb-0 mr-auto"><i class="fas fa-calendar-alt mr-2 text-primary"></i>Month Sheet</h5>
+            {% include 'attendance/_nav.html' with here='month' %}
+            <a href="{% url 'attendance:month_excel' %}?month={{ month }}" class="btn btn-outline-success btn-sm">
+                <i class="fas fa-file-excel"></i> Excel</a>
+        </div>
+
+        <div class="card-body">
+            <form method="get" class="form-inline mb-2">
+                <a class="btn btn-sm btn-outline-secondary mr-2" href="?month={{ previous }}">&lsaquo;</a>
+                <strong class="mr-2" style="min-width: 130px; text-align: center">{{ first|date:'F Y' }}</strong>
+                <a class="btn btn-sm btn-outline-secondary mr-2" href="?month={{ following }}">&rsaquo;</a>
+                <a class="btn btn-sm btn-link mr-3 {% if month == this_month %}disabled{% endif %}" href="?month={{ this_month }}">This month</a>
+                <input type="hidden" name="month" value="{{ month }}">
+                <input type="text" name="q" value="{{ search }}" class="form-control form-control-sm mr-1" placeholder="Search name or code">
+                <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-search"></i></button>
+            </form>
+            <div class="mb-2 small">
+                {% for key, short, label in legend %}<span class="att-status s-{{ key }} mr-1">{{ short }}</span><span class="mr-3">{{ label }}</span>{% endfor %}
+            </div>
+
+            <div class="month-wrap">
+                <table class="month-sheet">
+                    <thead>
+                    <tr>
+                        <th class="c1">Code</th><th class="c2">Worker</th>
+                        {% for d in days %}<th class="{% if d|date:'D' == 'Sun' %}sunday{% endif %}">{{ d.day }}<br><small>{{ d|date:'D'|slice:':1' }}</small></th>{% endfor %}
+                        {% for key, short, label in legend %}<th title="{{ label }}">{{ short }}</th>{% endfor %}
+                        <th>Hours</th><th>OT</th><th>Paid</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for r in rows %}
+                    <tr>
+                        <td class="c1">{{ r.worker.emp_code|default_if_none:'' }}</td>
+                        <td class="c2"><a href="{% url 'attendance:person' %}?worker={{ r.worker.pk }}&amp;month={{ month }}">{{ r.worker.worker_name }}</a></td>
+                        {% for cell in r.cells %}
+                        <td class="day-cell {% if not cell.row and cell.date|date:'D' == 'Sun' %}sunday{% endif %}">
+                            <a href="{% url 'attendance:daily' %}?date={{ cell.date|date:'Y-m-d' }}" title="{{ cell.title }}">{% if cell.row %}<span class="att-status s-{{ cell.row.status }}">{{ cell.short }}</span>{% else %}&nbsp;{% endif %}</a>
+                        </td>
+                        {% endfor %}
+                        {% for total in r.totals %}<td>{{ total }}</td>{% endfor %}
+                        <td>{{ r.worked_minutes|hours }}</td>
+                        <td>{{ r.overtime_minutes|hours }}</td>
+                        <td><strong>{{ r.paid_days|floatformat:'-1' }}</strong></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="45" class="text-muted py-4">{% if search %}No workers match.{% else %}Nothing recorded for this month.{% endif %}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="small text-muted mt-2">Click a day to open it in the daily page; hold the mouse over it for its punches.
+                Paid = Present + Paid Leave + Weekly Off + Holiday, and half a day for each Half Day.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

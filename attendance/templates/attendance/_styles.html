@@ -1,0 +1,33 @@
+<style>
+    .attendance-page .table { font-size: 13px; }
+    .attendance-page .table td, .attendance-page .table th { vertical-align: middle; }
+    .attendance-page .nowrap { white-space: nowrap; }
+    .attendance-page tr.row-review td { background: #fff4e5; }
+    .attendance-page tr.row-today td { background: #fff8e1; }
+    .attendance-page tr.row-muted td { opacity: .5; }
+    .attendance-page tr.row-deleted td { opacity: .55; text-decoration: line-through; }
+    .attendance-page tr.row-deleted td.actions { opacity: 1; text-decoration: none; }
+    .att-status { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 12px; font-weight: 600; }
+    .s-present { background: #d4edda; color: #155724; }
+    .s-half { background: #fff3cd; color: #856404; }
+    .s-absent { background: #f8d7da; color: #721c24; }
+    .s-leave { background: #d6eaf8; color: #1b4f72; }
+    .s-weekly_off, .s-holiday { background: #e5e7e9; color: #555; }
+    .s-review { background: #ffe0b2; color: #a04000; }
+    .att-chip { display: inline-block; margin: 0 6px 6px 0; padding: 3px 10px; border: 1px solid #ced4da;
+        border-radius: 14px; font-size: 12px; color: #495057; background: #fff; }
+    a.att-chip:hover { text-decoration: none; border-color: #007bff; }
+    .att-chip.active { background: #007bff; border-color: #007bff; color: #fff; }
+    /* the month grid */
+    .month-wrap { overflow: auto; max-height: 75vh; border: 1px solid #dee2e6; }
+    table.month-sheet { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+    table.month-sheet th, table.month-sheet td { border-right: 1px solid #eee; border-bottom: 1px solid #eee;
+        padding: 3px 4px; text-align: center; white-space: nowrap; background: #fff; }
+    table.month-sheet thead th { position: sticky; top: 0; z-index: 2; background: #f8f9fa; }
+    table.month-sheet .c1 { position: sticky; left: 0; min-width: 52px; }
+    table.month-sheet .c2 { position: sticky; left: 52px; min-width: 180px; text-align: left; }
+    table.month-sheet td.c1, table.month-sheet td.c2 { z-index: 1; }
+    table.month-sheet thead .c1, table.month-sheet thead .c2 { z-index: 3; }
+    table.month-sheet .sunday { background: #fdf0ef; }
+    table.month-sheet td.day-cell a { display: block; min-width: 24px; text-decoration: none; }
+</style>

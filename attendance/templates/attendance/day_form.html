@@ -1,0 +1,42 @@
+{% extends 'home.html' %}
+{% load attendance_tags %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container mt-3 attendance-page" style="max-width: 640px">
+    <div class="card shadow-sm">
+        <div class="card-header">
+            <h5 class="mb-0">{{ worker.worker_name }}</h5>
+            <div class="small text-muted">{{ day|date:'l, d/m/Y' }}</div>
+        </div>
+        <div class="card-body">
+            {% if punches %}
+            <p class="small mb-2"><strong>Punches:</strong>
+                {% for p in punches %}{{ p.punched_at|clock:day }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            {% endif %}
+            {% if row and not row.is_manual %}
+            <p class="small text-muted">This day was worked out from the punches. Saving it here makes it a manual
+                decision that later punches will not change.</p>
+            {% endif %}
+            <form method="post" autocomplete="off">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {% include 'attendance/_form.html' %}
+                <p class="small text-muted">In, out and shift are ignored for Absent, Paid Leave, Weekly Off and Holiday.</p>
+                <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                <a class="btn btn-link btn-sm" href="{{ next }}">Cancel</a>
+            </form>
+            {% if row %}
+            <form method="post" action="{% url 'attendance:day_clear' worker.pk day|date:'Y-m-d' %}" class="mt-3">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next }}">
+                <button type="submit" class="btn btn-outline-secondary btn-sm"
+                        onclick="return confirm('Drop this day\'s entry and work it out from the punches again?')">
+                    <i class="fas fa-undo"></i> Use punches again</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

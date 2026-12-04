@@ -1,0 +1,23 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container mt-3 attendance-page" style="max-width: 560px">
+    <div class="card shadow-sm">
+        <div class="card-header"><h5 class="mb-0">Give a shift</h5></div>
+        <div class="card-body">
+            <form method="post" autocomplete="off">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {% include 'attendance/_form.html' %}
+                <p class="small text-muted">Days after the to date keep this shift until another one is given. Shifts already
+                    given inside these dates are replaced; you are asked first. The days are worked out again;
+                    days you corrected by hand are left as they are.</p>
+                <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                <a class="btn btn-link btn-sm" href="{{ next }}">Cancel</a>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

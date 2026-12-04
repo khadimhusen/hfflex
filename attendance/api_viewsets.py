@@ -1,7 +1,5 @@
-import csv
-import io
 import re
-from datetime import date as date_type, datetime, time, timedelta
+from datetime import date as date_type, datetime, timedelta
 
 from django.db.models import Q
 from django.http import HttpResponse
@@ -12,7 +10,8 @@ from rest_framework.response import Response
 
 from employee.models import Worker
 
-from . import etimeoffice, services, shifts
+from . import actions, services
+from .actions import MAX_ROWS
 from .api_serializers import (
     AttendanceDaySerializer, DayWriteSerializer, PunchCreateSerializer, PunchLogSerializer, hours_text,
 )
@@ -22,9 +21,6 @@ from .models import AttendanceDay, PunchLog, ShiftAssignment
 from .permissions import IsAttendanceUser
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-MAX_ROWS = 50000
-FETCH_MAX_DAYS = 14                 # "Fetch now" from the screen: a longer range could outlast the server's request time limit
 
 
 def _date_param(request, name='date'):
@@ -44,7 +40,7 @@ def _month_param(request):
 
 
 def _convert(error):
-    return ValidationError({'detail': str(error)})
+    return ValidationError({error.field: str(error)})
 
 
 class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
@@ -65,13 +61,11 @@ class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
     def create(self, request, *args, **kwargs):
         form = PunchCreateSerializer(data=request.data)
         form.is_valid(raise_exception=True)
-        worker, when = form.validated_data['worker'], form.validated_data['punched_at'].replace(tzinfo=None, microsecond=0)
-        code = services.clean_code(worker.emp_code) or f'W{worker.pk}'
-        if PunchLog.objects.filter(emp_code=code, punched_at=when).exists():
-            raise ValidationError({'punched_at': 'This punch is already recorded.'})
-        punch = PunchLog.objects.create(worker=worker, emp_code=code, punched_at=when, source='manual',
-                                        note=form.validated_data['note'], created_by=request.user)
-        services.rebuild_since(worker, when.date())                # a punch can regroup the sessions after it
+        values = form.validated_data
+        try:
+            punch = actions.add_manual_punch(values['worker'], values['punched_at'], values['note'], request.user)
+        except services.AttendanceError as error:
+            raise _convert(error)
         return Response(PunchLogSerializer(punch).data, status=http.HTTP_201_CREATED)
 
     def perform_destroy(self, instance):
@@ -119,53 +113,21 @@ class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
 
     @action(detail=False, methods=['post'], url_path='fetch-now')
     def fetch_now(self, request):
-        """Fetch the punches from eTimeOffice now: {"date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD"}, by
-        default the last two days up to this moment. At most FETCH_MAX_DAYS days at a time (the server
-        gives up on a request that takes too long); use the sync_etimeoffice command for a bigger
-        catch-up. Safe to repeat: punches already stored are skipped. Returns the counts."""
-        today = date_type.today()
-        first = _date_param(request, 'date_from') if request.data.get('date_from') else today - timedelta(days=2)
-        last = _date_param(request, 'date_to') if request.data.get('date_to') else today
-        if last < first:
-            raise ValidationError({'date_to': 'The to date must not be before the from date.'})
-        if (last - first).days + 1 > FETCH_MAX_DAYS:
-            raise ValidationError({'date_to': f'Fetch at most {FETCH_MAX_DAYS} days at a time.'})
-        start = datetime.combine(first, time.min)
-        end = min(datetime.now().replace(second=0, microsecond=0), datetime.combine(last, time(23, 59)))
+        """{"date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD"}, both optional (see actions.fetch_now)."""
+        first = _date_param(request, 'date_from') if request.data.get('date_from') else None
+        last = _date_param(request, 'date_to') if request.data.get('date_to') else None
         try:
-            result = etimeoffice.sync(start, end)
-        except etimeoffice.EtimeofficeError as error:
-            raise ValidationError({'detail': str(error)})
-        return Response({**result, 'date_from': first.isoformat(), 'date_to': last.isoformat()})
+            return Response(actions.fetch_now(first, last))
+        except services.AttendanceError as error:
+            raise _convert(error)
 
     @action(detail=False, methods=['post'], url_path='import-csv')
     def import_csv(self, request):
-        """A CSV with a code column (emp_code, Empcode, code or id) and either one date-and-time
-        column (punched_at, PunchDate, datetime) or separate date and time columns."""
-        upload = request.FILES.get('file')
-        if upload is None:
-            raise ValidationError({'file': 'Choose a CSV file.'})
-        if upload.size > MAX_UPLOAD_BYTES:
-            raise ValidationError({'file': 'The file is larger than 5 MB.'})
+        """A CSV upload in "file" (see actions.import_csv for the columns)."""
         try:
-            text = upload.read().decode('utf-8-sig')
-        except UnicodeDecodeError:
-            raise ValidationError({'file': 'The file is not a text CSV (save it as CSV UTF-8).'})
-        reader = csv.DictReader(io.StringIO(text))
-        key = lambda name: re.sub(r'[^a-z]', '', (name or '').lower())
-        rows = []
-        for line in reader:
-            cells = {key(k): (v or '').strip() for k, v in line.items() if k}
-            code = next((cells[k] for k in ('empcode', 'code', 'id', 'employeecode') if cells.get(k)), '')
-            when = next((cells[k] for k in ('punchedat', 'punchdate', 'datetime', 'punchtime') if cells.get(k)), '')
-            if not when and cells.get('date'):
-                when = f"{cells['date']} {cells.get('time', '')}".strip()
-            rows.append({'emp_code': code, 'punched_at': when, 'device': cells.get('device') or cells.get('mcid', '')})
-            if len(rows) > MAX_ROWS:
-                raise ValidationError({'file': f'At most {MAX_ROWS} rows.'})
-        if not rows:
-            raise ValidationError({'file': 'The file has no rows.'})
-        return Response(services.record_punches(rows, source='file', user=request.user))
+            return Response(actions.import_csv(request.FILES.get('file'), request.user))
+        except services.AttendanceError as error:
+            raise _convert(error)
 
     @action(detail=False, methods=['get'])
     def unmatched(self, request):
@@ -372,19 +334,15 @@ class AttendanceDayViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mix
 
     @action(detail=False, methods=['post'], url_path='set-shift')
     def set_shift(self, request):
-        """Set the shift a worker normally works (blank clears it) and work this month's days out again
-        with it. Days of earlier months, and days corrected by hand, are left as they are."""
+        """Set the shift a worker normally works: {worker, shift} (see services.set_usual_shift)."""
         try:
             worker = Worker.objects.get(pk=int(request.data.get('worker', '')))
         except (ValueError, TypeError, Worker.DoesNotExist):
             raise ValidationError({'worker': 'Choose a worker.'})
-        shift = request.data.get('shift') or ''
-        if shift and shift not in shifts.BY_KEY:
-            raise ValidationError({'shift': 'Choose one of the shifts.'})
-        worker.default_shift = shift
-        worker.save(update_fields=['default_shift'])
-        today = date_type.today()
-        changed = services.rebuild_days(worker, today.replace(day=1), today)
+        try:
+            changed = services.set_usual_shift(worker, request.data.get('shift') or '')
+        except services.AttendanceError as error:
+            raise _convert(error)
         return Response({'worker': worker.pk, 'default_shift': worker.default_shift, 'rows_changed': changed})
 
     @action(detail=False, methods=['get'])

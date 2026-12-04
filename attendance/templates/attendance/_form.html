@@ -1,0 +1,16 @@
+{# A form's errors and fields, one under the other. #}
+{% if form.non_field_errors %}
+<div class="alert alert-danger py-2">{% for e in form.non_field_errors %}<div>{{ e }}</div>{% endfor %}</div>
+{% endif %}
+{% for field in form %}
+<div class="form-group {% if field.field.widget.input_type == 'checkbox' %}form-check{% endif %} mb-2">
+    {% if field.field.widget.input_type == 'checkbox' %}
+        {{ field }} <label class="form-check-label small" for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {% else %}
+        <label class="small mb-1" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+        {{ field }}
+    {% endif %}
+    {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+    {% for e in field.errors %}<div class="small text-danger">{{ e }}</div>{% endfor %}
+</div>
+{% endfor %}

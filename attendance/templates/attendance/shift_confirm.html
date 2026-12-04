@@ -1,0 +1,52 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container mt-3 attendance-page" style="max-width: 820px">
+    <div class="card shadow-sm border-warning">
+        <div class="card-header"><h5 class="mb-0"><i class="fas fa-exclamation-triangle text-warning mr-2"></i>Replace shifts already given?</h5></div>
+        <div class="card-body">
+            <p>Giving <strong>{{ values.shift }}</strong> from {{ values.from_date|date:'d/m/Y' }} to {{ values.to_date|date:'d/m/Y' }}
+                overlaps {{ overlaps|length }} entr{{ overlaps|length|pluralize:'y,ies' }}. Those days change to the new shift:</p>
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm">
+                    <thead class="thead-light"><tr><th>Worker</th><th>Now</th><th>Shift</th><th>What is left of it</th></tr></thead>
+                    <tbody>
+                    {% for o in overlaps %}
+                    <tr>
+                        <td>{{ o.entry.worker.worker_name }}</td>
+                        <td class="nowrap">{{ o.entry.from_date|date:'d/m/Y' }} to {{ o.entry.to_date|date:'d/m/Y' }}</td>
+                        <td>{{ o.entry.shift }}</td>
+                        <td>
+                            {% for start, end in o.kept %}{% if forloop.first %}Kept: {% else %} and {% endif %}{{ start|date:'d/m/Y' }}{% if start != end %} to {{ end|date:'d/m/Y' }}{% endif %}{% empty %}Replaced completely{% endfor %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <form method="post" action="{% url 'attendance:shift_give' %}" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {% for w in workers %}<input type="hidden" name="workers" value="{{ w.pk }}">{% endfor %}
+                <input type="hidden" name="from_date" value="{{ values.from_date|date:'Y-m-d' }}">
+                <input type="hidden" name="to_date" value="{{ values.to_date|date:'Y-m-d' }}">
+                <input type="hidden" name="shift" value="{{ values.shift }}">
+                <input type="hidden" name="confirm" value="1">
+                <button type="submit" class="btn btn-danger btn-sm">Replace and save</button>
+            </form>
+            <form method="post" action="{% url 'attendance:shift_give' %}" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {% for w in workers %}<input type="hidden" name="workers" value="{{ w.pk }}">{% endfor %}
+                <input type="hidden" name="from_date" value="{{ values.from_date|date:'Y-m-d' }}">
+                <input type="hidden" name="to_date" value="{{ values.to_date|date:'Y-m-d' }}">
+                <input type="hidden" name="shift" value="{{ values.shift }}">
+                <input type="hidden" name="go_back" value="1">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Go back</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

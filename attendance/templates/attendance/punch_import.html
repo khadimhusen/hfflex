@@ -1,0 +1,29 @@
+{% extends 'home.html' %}
+
+{% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="container mt-3 attendance-page" style="max-width: 640px">
+    <div class="card shadow-sm">
+        <div class="card-header"><h5 class="mb-0">Import punches from a CSV file</h5></div>
+        <div class="card-body">
+            <p class="small text-muted">It needs a code column (emp_code, Empcode, code or id) and either one date-and-time
+                column (punched_at, PunchDate, datetime) or separate date and time columns. Punches already recorded are skipped.</p>
+            {% if result %}
+            <div class="alert alert-success py-2">
+                {{ result.received }} rows read &middot; <strong>{{ result.created }} new punches</strong> &middot;
+                {{ result.duplicates }} already recorded &middot; {{ result.unmatched }} from codes no worker has (see
+                <a href="{% url 'attendance:unknown' %}">Unknown codes</a>) &middot; {{ result.invalid }} rows could not be read
+                {% for message in result.errors %}<div class="small text-danger">{{ message }}</div>{% endfor %}
+            </div>
+            {% endif %}
+            <form method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                {% include 'attendance/_form.html' %}
+                <button type="submit" class="btn btn-primary btn-sm">Import</button>
+                <a class="btn btn-link btn-sm" href="{% url 'attendance:punches' %}">Back to the punch log</a>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
