@@ -6,6 +6,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 
 from attendance import services
+from attendance.management.commands.seed_dummy_attendance import SAMPLE_NOTE, Command
 from attendance.models import AttendanceDay, PunchLog
 from employee.models import Worker
 
@@ -132,6 +133,23 @@ class ReviewSampleTests(TestCase):
     def test_clear_removes_the_samples_too(self):
         run('--clear')
         self.assertFalse(PunchLog.objects.filter(note='Sample: single break punch').exists())
+
+
+class ReviewSampleShiftTests(TestCase):
+    """Which workers the samples go to, whatever the date and the data happen to be."""
+
+    def test_a_night_sample_is_never_given_to_someone_on_the_3rd_shift(self):
+        # For the 3rd shift a 20:00 punch belongs to the next day, so the sample day would show Absent.
+        workers = [Worker.objects.create(worker_name=f'THIRD WORKER {n}', emp_code=f'788{n}', default_shift='3rd',
+                                         date_of_join=datetime.date(2001, 1, 1)) for n in range(6)]
+        today = datetime.date(2001, 3, 10)
+        per_day = {(w.pk, today - datetime.timedelta(days=ago)):
+                   [{'emp_code': w.emp_code, 'punched_at': datetime.datetime(2001, 3, 10 - ago, 0, 5)}]
+                   for w in workers for ago in (1, 2)}
+        self.assertTrue(Command.add_review_samples(per_day, today, workers))      # the day samples are still made
+        nights = [p for punches in per_day.values() for p in punches
+                  if p.get('note') == SAMPLE_NOTE and p['punched_at'].hour == 20]
+        self.assertEqual(nights, [])
 
 
 class RefusesOnALiveServer(TestCase):

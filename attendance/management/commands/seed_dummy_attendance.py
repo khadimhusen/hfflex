@@ -167,11 +167,17 @@ class Command(BaseCommand):
         "Needs Review" screens always have these cases to try. Their normal day is replaced.
         Chosen without touching the main random numbers, so the rest of the data stays the same."""
         rng = random.Random(len(workers))
+        by_pk = {worker.pk: worker for worker in workers}
         used, made = set(), 0
         for ago, pattern in REVIEW_SAMPLES:
             day = today - timedelta(days=ago)
             candidates = sorted(key for key, punches in per_day.items()
                                 if key[1] == day and punches and key[0] not in used)
+            # The sample must count for this day: for someone on the 3rd shift the next day, a
+            # punch late in the evening belongs to that next day, so a night sample is not theirs.
+            first = datetime.combine(day, time(pattern[0][0], pattern[0][1]))
+            candidates = [key for key in candidates
+                          if services.session_day(first, services.shift_lookup(by_pk[key[0]], day, day)) == day]
             if not candidates:
                 continue
             key = rng.choice(candidates)
