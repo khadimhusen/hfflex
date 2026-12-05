@@ -9,6 +9,7 @@
         <div class="card-header d-flex align-items-center flex-wrap">
             <h5 class="mb-0 mr-auto"><i class="fas fa-user-clock mr-2 text-primary"></i>Person Attendance</h5>
             {% include 'attendance/_nav.html' with here='person' %}
+            {% if worker %}<a href="/api/attendance/days/person-pdf/?worker={{ worker.pk }}&amp;month={{ month }}&amp;show={{ show|urlencode }}" class="btn btn-outline-danger btn-sm" title="Download as PDF"><i class="fas fa-file-pdf"></i> PDF</a>{% endif %}
         </div>
 
         <div class="card-body">

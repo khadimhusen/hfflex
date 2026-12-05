@@ -9,6 +9,7 @@
         <div class="card-header d-flex align-items-center flex-wrap">
             <h5 class="mb-0 mr-auto"><i class="fas fa-user-check mr-2 text-primary"></i>Worker Attendance</h5>
             {% include 'attendance/_nav.html' with here='daily' %}
+            <a href="/api/attendance/days/daily-pdf/?date={{ day|date:'Y-m-d' }}&amp;status={{ status|urlencode }}&amp;q={{ search|urlencode }}" class="btn btn-outline-danger btn-sm" title="Download as PDF"><i class="fas fa-file-pdf"></i> PDF</a>
         </div>
 
         <div class="card-body">

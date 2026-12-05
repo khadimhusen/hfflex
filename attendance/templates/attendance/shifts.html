@@ -9,6 +9,7 @@
         <div class="card-header d-flex align-items-center flex-wrap">
             <h5 class="mb-0 mr-auto"><i class="fas fa-business-time mr-2 text-primary"></i>Shift Roster</h5>
             {% include 'attendance/_nav.html' with here='shifts' %}
+            <a href="/api/attendance/days/shifts-pdf/?{% if tab == 'date' %}date={{ day|date:'Y-m-d' }}&amp;q={{ search|urlencode }}{% else %}tab=all&amp;worker={{ worker.pk|default:'' }}{% endif %}" class="btn btn-outline-danger btn-sm mr-2" title="Download as PDF"><i class="fas fa-file-pdf"></i> PDF</a>
             {% if request.user|can_edit_attendance %}<a href="{% url 'attendance:shift_give' %}?next={{ request.get_full_path|urlencode }}{% if tab == 'date' %}&amp;from={{ day|date:'Y-m-d' }}{% endif %}"
                class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Give a shift</a>{% endif %}
         </div>

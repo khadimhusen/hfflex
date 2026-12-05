@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 from employee.models import Worker
 
-from . import actions, services
+from . import actions, pdfs, services
 from .actions import MAX_ROWS
 from .api_serializers import (
     AttendanceDaySerializer, DayWriteSerializer, PunchCreateSerializer, PunchLogSerializer, hours_text,
@@ -37,6 +37,23 @@ def _month_param(request):
     if not match or not 1 <= int(match.group(2)) <= 12:
         raise ValidationError({'month': 'Give the month as YYYY-MM.'})
     return int(match.group(1)), int(match.group(2))
+
+
+def _pdf(request, report):
+    """A report from attendance.pdfs as a PDF download."""
+    response = HttpResponse(pdfs.render(report, request.user), content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{report["filename"]}"'
+    return response
+
+
+def _worker_param(request, required=True):
+    value = request.query_params.get('worker') or ''
+    if not value and not required:
+        return None
+    try:
+        return Worker.objects.get(pk=int(value))
+    except (ValueError, Worker.DoesNotExist):
+        raise ValidationError({'worker': 'Choose a worker.'})
 
 
 def _convert(error):
@@ -128,6 +145,22 @@ class PunchLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
             return Response(actions.import_csv(request.FILES.get('file'), request.user))
         except services.AttendanceError as error:
             raise _convert(error)
+
+    @action(detail=False, methods=['get'])
+    def pdf(self, request):
+        """The punch log as a PDF, with the same filters as the list."""
+        queryset = self.filter_queryset(self.get_queryset())
+        params = request.query_params
+        filters = {'Search': params.get('search'), 'From': params.get('date_from'), 'To': params.get('date_to'),
+                   'Source': dict(PunchLog.SOURCES).get(params.get('source')),
+                   'Codes': 'only unknown codes' if params.get('unmatched') in ('true', '1') else None,
+                   'Deleted punches': 'hidden' if params.get('ignored') in ('false', '0') else None}
+        report = pdfs.punch_report(queryset, filters)
+        span = '_'.join(value for value in (params.get('date_from'), params.get('date_to'))
+                        if value and re.fullmatch(r'[0-9-]+', value))
+        if span:
+            report['filename'] = f'punch_log_{span}.pdf'
+        return _pdf(request, report)
 
     @action(detail=False, methods=['get'])
     def unmatched(self, request):
@@ -366,6 +399,33 @@ class AttendanceDayViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mix
                                    'device': p.device, 'note': p.note} for p in d['punches']]}
                      for d in data['days']],
         })
+
+    @action(detail=False, methods=['get'], url_path='daily-pdf')
+    def daily_pdf(self, request):
+        """The daily sheet: ?date=YYYY-MM-DD&status=&q="""
+        return _pdf(request, pdfs.daily_report(_date_param(request), request.query_params.get('status', ''),
+                                               request.query_params.get('q', '')))
+
+    @action(detail=False, methods=['get'], url_path='month-pdf')
+    def month_pdf(self, request):
+        """The month sheet grid: ?month=YYYY-MM&q="""
+        year, month = _month_param(request)
+        return _pdf(request, pdfs.month_report(year, month, request.query_params.get('q', '')))
+
+    @action(detail=False, methods=['get'], url_path='person-pdf')
+    def person_pdf(self, request):
+        """One worker's month, days and punch log: ?worker=<id>&month=YYYY-MM&show=<status>"""
+        year, month = _month_param(request)
+        return _pdf(request, pdfs.person_report(_worker_param(request), year, month,
+                                                request.query_params.get('show', '')))
+
+    @action(detail=False, methods=['get'], url_path='shifts-pdf')
+    def shifts_pdf(self, request):
+        """The shift roster: ?date=YYYY-MM-DD&q= for who is on what that day, or ?tab=all&worker= for
+        every range given."""
+        if request.query_params.get('tab') == 'all':
+            return _pdf(request, pdfs.assignments_report(_worker_param(request, required=False)))
+        return _pdf(request, pdfs.roster_report(_date_param(request), request.query_params.get('q', '')))
 
     @action(detail=False, methods=['get'], url_path='month-excel')
     def month_excel(self, request):

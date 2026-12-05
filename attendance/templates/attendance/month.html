@@ -9,6 +9,7 @@
         <div class="card-header d-flex align-items-center flex-wrap">
             <h5 class="mb-0 mr-auto"><i class="fas fa-calendar-alt mr-2 text-primary"></i>Month Sheet</h5>
             {% include 'attendance/_nav.html' with here='month' %}
+            <a href="/api/attendance/days/month-pdf/?month={{ month }}&amp;q={{ search|urlencode }}" class="btn btn-outline-danger btn-sm mr-2" title="Download as PDF"><i class="fas fa-file-pdf"></i> PDF</a>
             <a href="{% url 'attendance:month_excel' %}?month={{ month }}" class="btn btn-outline-success btn-sm">
                 <i class="fas fa-file-excel"></i> Excel</a>
         </div>
