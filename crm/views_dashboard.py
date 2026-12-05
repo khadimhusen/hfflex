@@ -13,7 +13,7 @@ from django.db.models import (OuterRef, Subquery, F, Q, ExpressionWrapper, DateT
 from django.db.models.functions import Coalesce, TruncMonth
 from datetime import date
 
-from .querysets import can_use_attendance, crm_users, is_hr
+from .querysets import can_use_attendance, can_view_attendance, crm_users, is_hr
 
 
 def _add_months(d, offset):
@@ -348,8 +348,9 @@ def me_payload(u):
     is_meetings = True
     # HR = staff, superusers and the 'hr' department (crm.querysets.is_hr).
     is_hr_user = is_hr(u)
-    # Worker attendance: HR and the 'attendance' department (matches attendance.permissions.IsAttendanceUser).
-    is_attendance = can_use_attendance(u)
+    # Worker attendance: HR and the 'attendance' departments open it; view-only users cannot change
+    # anything (matches attendance.permissions.IsAttendanceUser).
+    is_attendance = can_view_attendance(u)
     # Screen time: only directors read the report. Every other login reports its active time
     # (track_usage), except a machine's own login.
     from usage.permissions import is_director
@@ -376,6 +377,8 @@ def me_payload(u):
         'name': f'{u.first_name} {u.last_name}'.strip() or u.username,
         'is_staff': is_staff,
         'is_hr': is_hr_user,
+        # Whether the attendance screens should offer their change buttons.
+        'can_edit_attendance': can_use_attendance(u),
         'track_usage': track_usage,
         'is_crm_user': is_crm,  # kept for existing CRM-only checks
         # Not nested under 'modules' -- that's page/nav visibility, this is

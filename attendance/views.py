@@ -15,7 +15,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from crm.querysets import can_use_attendance
+from crm.querysets import can_use_attendance, can_view_attendance
 from employee.models import Worker
 
 from . import actions, services, shifts
@@ -31,14 +31,26 @@ STATUS_SHORT = {'present': 'P', 'half': 'H', 'absent': 'A', 'leave': 'L', 'weekl
 ROLE_CHOICES = [('', 'Automatic')] + ROLES
 
 
-def hr_page(view):
-    """Signed in, and allowed to use attendance (HR, or the 'attendance' department)."""
-    @wraps(view)
-    def inner(request, *args, **kwargs):
-        if not can_use_attendance(request.user):
-            raise PermissionDenied('Attendance is only for HR and the attendance department.')
-        return view(request, *args, **kwargs)
-    return login_required(login_url='/login/')(inner)
+def _page(allowed, message):
+    def wrap(view):
+        @wraps(view)
+        def inner(request, *args, **kwargs):
+            if not allowed(request.user, request.method):
+                raise PermissionDenied(message)
+            return view(request, *args, **kwargs)
+        return login_required(login_url='/login/')(inner)
+    return wrap
+
+
+def _may_read(user, method):
+    """A page to look at: view-only users may open it, and anything but a GET needs the right to change."""
+    return can_view_attendance(user) if method in ('GET', 'HEAD') else can_use_attendance(user)
+
+
+# A page for looking (view-only users included).
+hr_page = _page(_may_read, 'Attendance is only for HR and the attendance departments.')
+# A page or action that changes something: not for view-only users, however they ask for it.
+edit_page = _page(lambda user, method: can_use_attendance(user), 'You can look at attendance but not change it.')
 
 
 # ---- small helpers ------------------------------------------------------------------
@@ -124,7 +136,7 @@ def daily(request):
     })
 
 
-@hr_page
+@edit_page
 @require_POST
 def mark_absent(request):
     day = _date(request.POST.get('date'))
@@ -136,7 +148,7 @@ def mark_absent(request):
     return redirect(_back(request, _url('daily', {'date': day})))
 
 
-@hr_page
+@edit_page
 @require_POST
 def quick_mark(request, worker_id, day):
     """A decision for the day that keeps the times already on it (a day off carries none)."""
@@ -154,7 +166,7 @@ def quick_mark(request, worker_id, day):
     return redirect(_back(request, _url('daily', {'date': when})))
 
 
-@hr_page
+@edit_page
 def day_edit(request, worker_id, day):
     worker, when = get_object_or_404(Worker, pk=worker_id), _date(day)
     if when is None:
@@ -181,7 +193,7 @@ def day_edit(request, worker_id, day):
     })
 
 
-@hr_page
+@edit_page
 @require_POST
 def day_clear(request, worker_id, day):
     """"Use punches again": drop the hand-made day and let the punches decide."""
@@ -248,7 +260,7 @@ def person(request):
     return render(request, 'attendance/person.html', context)
 
 
-@hr_page
+@edit_page
 @require_POST
 def person_shift(request):
     worker = get_object_or_404(Worker, pk=request.POST.get('worker') or 0)
@@ -341,7 +353,7 @@ def roster(request):
     return render(request, 'attendance/shifts.html', context)
 
 
-@hr_page
+@edit_page
 def shift_give(request):
     """Give a shift. If the dates overlap shifts already given, ask first, saying what is replaced."""
     back = _back(request, _url('shifts'))
@@ -370,7 +382,7 @@ def shift_give(request):
     return render(request, 'attendance/shift_form.html', {'form': form, 'next': back})
 
 
-@hr_page
+@edit_page
 @require_POST
 def shift_remove(request, pk):
     entry = get_object_or_404(ShiftAssignment.objects.select_related('worker'), pk=pk)
@@ -399,7 +411,7 @@ def punch_list(request):
     })
 
 
-@hr_page
+@edit_page
 def punch_new(request):
     back = _back(request, _url('punches'))
     if request.method == 'POST':
@@ -422,7 +434,7 @@ def _punch(pk):
     return get_object_or_404(PunchLog.objects.select_related('worker'), pk=pk)
 
 
-@hr_page
+@edit_page
 @require_POST
 def punch_delete(request, pk):
     services.change_punch(_punch(pk), request.user, ignored=True)
@@ -430,7 +442,7 @@ def punch_delete(request, pk):
     return redirect(_back(request, _url('punches')))
 
 
-@hr_page
+@edit_page
 @require_POST
 def punch_restore(request, pk):
     services.change_punch(_punch(pk), request.user, ignored=False)
@@ -438,7 +450,7 @@ def punch_restore(request, pk):
     return redirect(_back(request, _url('punches')))
 
 
-@hr_page
+@edit_page
 @require_POST
 def punch_role(request, pk):
     try:
@@ -449,7 +461,7 @@ def punch_role(request, pk):
     return redirect(_back(request, _url('punches')))
 
 
-@hr_page
+@edit_page
 def punch_import(request):
     form, result = ImportForm(), None
     if request.method == 'POST':
@@ -462,7 +474,7 @@ def punch_import(request):
     return render(request, 'attendance/punch_import.html', {'form': form, 'result': result})
 
 
-@hr_page
+@edit_page
 def punch_fetch(request):
     today = date_type.today()
     result = None
@@ -484,7 +496,7 @@ def unknown_codes(request):
     return render(request, 'attendance/unknown.html', {'codes': services.unmatched_codes()})
 
 
-@hr_page
+@edit_page
 @require_POST
 def relink(request):
     result = services.relink_punches()
@@ -492,7 +504,7 @@ def relink(request):
     return redirect('attendance:unknown')
 
 
-@hr_page
+@edit_page
 def assign_code(request):
     code = request.POST.get('code') or request.GET.get('code') or ''
     entry = next((c for c in services.unmatched_codes() if c['emp_code'] == code), None)

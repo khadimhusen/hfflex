@@ -2,7 +2,7 @@ from datetime import date
 
 from django import template
 
-from crm.querysets import can_use_attendance
+from crm.querysets import can_use_attendance, can_view_attendance
 
 from ..api_serializers import hours_text
 
@@ -11,6 +11,11 @@ register = template.Library()
 
 @register.filter
 def can_see_attendance(user):
+    return can_view_attendance(user)
+
+
+@register.filter
+def can_edit_attendance(user):
     return can_use_attendance(user)
 
 

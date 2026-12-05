@@ -24,14 +24,14 @@
                     <input type="text" name="q" value="{{ search }}" class="form-control form-control-sm mr-1" placeholder="Search name or code">
                     <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-search"></i></button>
                 </form>
-                <form method="post" action="{% url 'attendance:mark_absent' %}">
+                {% if request.user|can_edit_attendance %}<form method="post" action="{% url 'attendance:mark_absent' %}">
                     {% csrf_token %}
                     <input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
                     <button type="submit" class="btn btn-sm btn-outline-danger" {% if not can_mark_absent %}disabled{% endif %}
                             onclick="return confirm('Everyone with nothing marked on {{ day|date:'d/m/Y' }} becomes Absent (or Holiday, when it is on the holiday list). Continue?')">
                         <i class="fas fa-user-slash"></i> Mark remaining absent</button>
-                </form>
+                </form>{% endif %}
             </div>
 
             <div class="mb-2">
@@ -59,9 +59,9 @@
                             {% if row %}<span class="att-status s-{{ row.status }}">{{ row.get_status_display }}</span>
                             {% else %}<span class="text-muted">Not marked</span>{% endif %}
                             {% if row.status == 'review' %}
-                            <a class="btn btn-sm btn-warning py-0 px-1" title="Add manual log entry" aria-label="Add manual log entry"
+                            {% if request.user|can_edit_attendance %}<a class="btn btn-sm btn-warning py-0 px-1" title="Add manual log entry" aria-label="Add manual log entry"
                                href="{% url 'attendance:punch_new' %}?worker={{ worker.pk }}&amp;date={{ day|date:'Y-m-d' }}&amp;next={{ request.get_full_path|urlencode }}">
-                                <i class="fas fa-plus"></i></a>
+                                <i class="fas fa-plus"></i></a>{% endif %}
                             {% endif %}
                             {% if row.is_manual %}<i class="fas fa-pen text-muted ml-1" title="Set by hand"></i>{% endif %}
                         </td>
@@ -73,7 +73,7 @@
                         <td class="text-right">{{ row.overtime_minutes|hours }}</td>
                         <td>{{ row.remarks }}</td>
                         <td class="nowrap">
-                            <form method="post" action="{% url 'attendance:mark' worker.pk day|date:'Y-m-d' %}" class="d-inline">
+                            {% if request.user|can_edit_attendance %}<form method="post" action="{% url 'attendance:mark' worker.pk day|date:'Y-m-d' %}" class="d-inline">
                                 {% csrf_token %}
                                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
                                 <select name="status" class="form-control form-control-sm d-inline-block" style="width: 110px"
@@ -84,7 +84,7 @@
                             </form>
                             <a class="btn btn-sm btn-outline-secondary" title="Edit times and remarks"
                                href="{% url 'attendance:day' worker.pk day|date:'Y-m-d' %}?next={{ request.get_full_path|urlencode }}">
-                                <i class="fas fa-edit"></i></a>
+                                <i class="fas fa-edit"></i></a>{% endif %}
                         </td>
                     </tr>
                     {% empty %}

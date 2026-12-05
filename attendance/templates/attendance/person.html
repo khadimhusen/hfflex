@@ -48,6 +48,7 @@
                     &middot; Overtime {{ data.overtime_minutes|hours|default:'0:00' }}
                     &middot; Paid days {{ data.paid_days }}
                 </div>
+                {% if not request.user|can_edit_attendance %}<span class="small">Usual shift: {{ worker.get_default_shift_display|default:'Not set' }}</span>{% else %}
                 <form method="post" action="{% url 'attendance:person_shift' %}" class="form-inline">
                     {% csrf_token %}
                     <input type="hidden" name="worker" value="{{ worker.pk }}">
@@ -56,7 +57,7 @@
                     <select id="att-usual" name="shift" class="form-control form-control-sm" onchange="this.form.submit()">
                         {% for value, label in usual_choices %}<option value="{{ value }}" {% if value == worker.default_shift %}selected{% endif %}>{{ label }}</option>{% endfor %}
                     </select>
-                </form>
+                </form>{% endif %}
             </div>
 
             <ul class="nav nav-tabs mb-3">
@@ -85,9 +86,9 @@
                             {% elif entry.kind == 'holiday' %}<span class="att-status s-holiday">Holiday</span>
                             {% elif entry.kind == 'not_marked' %}<span class="text-muted">Not marked</span>{% endif %}
                             {% if entry.row.status == 'review' %}
-                            <a class="btn btn-sm btn-warning py-0 px-1" title="Add manual log entry" aria-label="Add manual log entry"
+                            {% if request.user|can_edit_attendance %}<a class="btn btn-sm btn-warning py-0 px-1" title="Add manual log entry" aria-label="Add manual log entry"
                                href="{% url 'attendance:punch_new' %}?worker={{ worker.pk }}&amp;date={{ entry.date|date:'Y-m-d' }}&amp;next={{ request.get_full_path|urlencode }}">
-                                <i class="fas fa-plus"></i></a>
+                                <i class="fas fa-plus"></i></a>{% endif %}
                             {% endif %}
                             {% if entry.row.is_manual %}<i class="fas fa-pen text-muted ml-1" title="Set by hand"></i>{% endif %}
                         </td>
@@ -103,9 +104,9 @@
                         <td>{% if entry.row %}{{ entry.row.remarks }}{% elif entry.kind == 'holiday' %}Holiday: {{ entry.holiday }}{% elif entry.kind == 'not_employed' %}Not employed{% endif %}</td>
                         <td>
                             {% if entry.employed %}
-                            <a class="btn btn-sm btn-outline-secondary py-0" title="Mark or edit this day"
+                            {% if request.user|can_edit_attendance %}<a class="btn btn-sm btn-outline-secondary py-0" title="Mark or edit this day"
                                href="{% url 'attendance:day' worker.pk entry.date|date:'Y-m-d' %}?next={{ request.get_full_path|urlencode }}">
-                                <i class="fas fa-edit"></i></a>
+                                <i class="fas fa-edit"></i></a>{% endif %}
                             {% endif %}
                         </td>
                     </tr>

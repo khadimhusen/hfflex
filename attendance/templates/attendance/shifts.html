@@ -1,4 +1,5 @@
 {% extends 'home.html' %}
+{% load attendance_tags %}
 
 {% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
 
@@ -8,8 +9,8 @@
         <div class="card-header d-flex align-items-center flex-wrap">
             <h5 class="mb-0 mr-auto"><i class="fas fa-business-time mr-2 text-primary"></i>Shift Roster</h5>
             {% include 'attendance/_nav.html' with here='shifts' %}
-            <a href="{% url 'attendance:shift_give' %}?next={{ request.get_full_path|urlencode }}{% if tab == 'date' %}&amp;from={{ day|date:'Y-m-d' }}{% endif %}"
-               class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Give a shift</a>
+            {% if request.user|can_edit_attendance %}<a href="{% url 'attendance:shift_give' %}?next={{ request.get_full_path|urlencode }}{% if tab == 'date' %}&amp;from={{ day|date:'Y-m-d' }}{% endif %}"
+               class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Give a shift</a>{% endif %}
         </div>
 
         <div class="card-header pt-0 pb-0">
@@ -48,9 +49,9 @@
                             {% else %}Not set{% endif %}
                         </td>
                         <td>
-                            <a class="btn btn-sm btn-outline-secondary py-0" title="Give {{ r.worker.worker_name }} a shift"
+                            {% if request.user|can_edit_attendance %}<a class="btn btn-sm btn-outline-secondary py-0" title="Give {{ r.worker.worker_name }} a shift"
                                href="{% url 'attendance:shift_give' %}?worker={{ r.worker.pk }}&amp;from={{ day|date:'Y-m-d' }}&amp;next={{ request.get_full_path|urlencode }}">
-                                <i class="fas fa-calendar-plus"></i></a>
+                                <i class="fas fa-calendar-plus"></i></a>{% endif %}
                         </td>
                     </tr>
                     {% empty %}
@@ -82,13 +83,13 @@
                         <td>{{ e.to_date|date:'d/m/Y' }}</td>
                         <td>{{ e.get_shift_display }}</td>
                         <td>
-                            <form method="post" action="{% url 'attendance:shift_remove' e.pk %}">
+                            {% if request.user|can_edit_attendance %}<form method="post" action="{% url 'attendance:shift_remove' e.pk %}">
                                 {% csrf_token %}
                                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
                                 <button type="submit" class="btn btn-sm btn-outline-danger py-0" title="Remove this entry"
                                         onclick="return confirm('Remove this entry? Its days go back to the entry before it and are worked out again.')">
                                     <i class="fas fa-trash"></i></button>
-                            </form>
+                            </form>{% endif %}
                         </td>
                     </tr>
                     {% empty %}

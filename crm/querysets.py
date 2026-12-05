@@ -48,9 +48,23 @@ def attendance_department_users():
     return User.objects.filter(department__department_name__iexact='attendance', is_active=True)
 
 
+def attendance_view_only_users():
+    """Users in the 'attendance_view_only' department: they read attendance and change nothing."""
+    return User.objects.filter(department__department_name__iexact='attendance_view_only', is_active=True)
+
+
 def can_use_attendance(user):
-    """Who may open and use worker attendance: HR (see is_hr), plus anybody in the 'attendance'
-    department. Add a user to that department (admin, Departments) to give them attendance only."""
+    """Who may open AND CHANGE worker attendance (punches, days, shifts): HR (see is_hr), plus anybody in
+    the 'attendance' department. Add a user to that department (admin, Departments) to give them
+    attendance only."""
     if not user or not user.is_authenticated:
         return False
     return is_hr(user) or attendance_department_users().filter(id=user.id).exists()
+
+
+def can_view_attendance(user):
+    """Who may open worker attendance at all: everyone who may change it, plus the 'attendance_view_only'
+    department, who only read. (Somebody in both keeps the right to change.)"""
+    if not user or not user.is_authenticated:
+        return False
+    return can_use_attendance(user) or attendance_view_only_users().filter(id=user.id).exists()

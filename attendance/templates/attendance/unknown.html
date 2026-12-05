@@ -1,4 +1,5 @@
 {% extends 'home.html' %}
+{% load attendance_tags %}
 
 {% block customcss %}{% include 'attendance/_styles.html' %}{% endblock %}
 
@@ -19,10 +20,10 @@
         <div class="card-body">
             <div class="alert alert-info py-2 small">These codes punched on a reader but no worker has them. Give a code to its
                 worker, or add it to the worker's record and press Relink to attach the punches and build their days.</div>
-            <form method="post" action="{% url 'attendance:relink' %}" class="mb-3">
+            {% if request.user|can_edit_attendance %}<form method="post" action="{% url 'attendance:relink' %}" class="mb-3">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-link"></i> Relink punches</button>
-            </form>
+            </form>{% endif %}
             <div class="table-responsive">
                 <table class="table table-bordered table-hover table-sm">
                     <thead class="thead-dark"><tr><th>Code</th><th class="text-right">Punches</th><th>First</th><th>Last</th><th></th></tr></thead>
@@ -35,8 +36,8 @@
                         <td>{{ u.last|date:'d/m/Y H:i' }}</td>
                         <td class="nowrap">
                             <a class="btn btn-sm btn-link py-0" href="{% url 'attendance:punches' %}?search={{ u.emp_code|urlencode }}&amp;unmatched=true">Show punches</a>
-                            <a class="btn btn-sm btn-outline-primary py-0" href="{% url 'attendance:assign_code' %}?code={{ u.emp_code|urlencode }}">
-                                <i class="fas fa-user-plus"></i> Give to a worker</a>
+                            {% if request.user|can_edit_attendance %}<a class="btn btn-sm btn-outline-primary py-0" href="{% url 'attendance:assign_code' %}?code={{ u.emp_code|urlencode }}">
+                                <i class="fas fa-user-plus"></i> Give to a worker</a>{% endif %}
                         </td>
                     </tr>
                     {% empty %}
