@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.db.models import Sum
 
+from itemmaster.process_order import in_process_order
 from itemmaster.models import (ItemMaster, RawMaterial, PouchType, LamiRubber,
                                Process, ItemProcess, Color, ItemColor, ItemImage, AttributeMaster,
                                ItemAttribute)
@@ -206,7 +207,7 @@ class Job(models.Model):
                 JobItemAttribute.objects.create(job=self,
                                                 item_attirbuate=att.item_attirbuate, attri_value=att.attri_value)
 
-            proc = ItemProcess.objects.filter(itemmaster=self.itemmaster)
+            proc = in_process_order(ItemProcess.objects.filter(itemmaster=self.itemmaster))
             if self.quantity > 0:
                 for pro in proc:
                     prounit = pro.unit.unit

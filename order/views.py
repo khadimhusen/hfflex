@@ -23,6 +23,7 @@ from task.models import Task
 from task.lock import locked_tasks
 from task.popup import popup_for_request
 from django.db.models import Count, Prefetch
+from itemmaster.process_order import in_process_order
 
 from django.http import JsonResponse
 
@@ -148,7 +149,7 @@ def jobdetail(request, id):
             'jobmaterial__materialname',
             'jobmaterial__item_mat_type',
             'jobmaterial__item_grade',
-            'jobprocess',
+            Prefetch('jobprocess', queryset=in_process_order(JobProcess.objects.all())),
             'jobprocess__process',
             'jobprocess__unit',
             'jobprocess__jobreport',
@@ -402,7 +403,8 @@ def jobdetailedit(request, id):
     if request.method == 'POST':
         mainform = JobDetailEditForm(request.POST, instance=job)
         formset1 = subformset1(request.POST, prefix='jobrawmaterial', instance=job)
-        formset2 = subformset2(request.POST, prefix='jobprocess', instance=job)
+        formset2 = subformset2(request.POST, prefix='jobprocess', instance=job,
+                               queryset=in_process_order(JobProcess.objects.all()))
         formset3 = subformset3(request.POST, request.FILES, prefix='jobimage', instance=job)
         formset4 = subformset4(request.POST, prefix='jobattr', instance=job)
         formset5 = subformset5(request.POST, prefix='jobcoa', instance=job)
@@ -438,7 +440,7 @@ def jobdetailedit(request, id):
     else:
         mainform = JobDetailEditForm(instance=job)
         formset1 = subformset1(prefix='jobrawmaterial', instance=job)
-        formset2 = subformset2(prefix='jobprocess', instance=job)
+        formset2 = subformset2(prefix='jobprocess', instance=job, queryset=in_process_order(JobProcess.objects.all()))
         formset3 = subformset3(prefix='jobimage', instance=job)
         formset4 = subformset4(prefix='jobattr', instance=job)
         formset5 = subformset5(prefix='jobcoa', instance=job)

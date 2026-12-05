@@ -5,6 +5,7 @@ from django.http import HttpResponseRedirect
 from django.forms import modelformset_factory, inlineformset_factory
 
 from employee.models import Department
+from itemmaster.process_order import in_process_order
 from .models import ItemMaster, RawMaterial, ItemImage, ItemProcess, ItemColor, ItemAttribute, ItemStandardParameter
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.contrib.auth.decorators import login_required
@@ -60,7 +61,8 @@ def itemdetail(request, id):
     item = ItemMasterForm(instance=itemmaster)
     formset1 = imageformset(instance=itemmaster, prefix='imageformset')
     formset2 = rawmaterialformset(instance=itemmaster, prefix='rawmaterialformset')
-    formset3 = itemprocessformset(instance=itemmaster, prefix='processformset')
+    formset3 = itemprocessformset(instance=itemmaster, prefix='processformset',
+                                 queryset=in_process_order(ItemProcess.objects.all()))
     formset5 = itemattributeformset(prefix='attributeformset', instance=itemmaster)
     formset4 = itemcolorformset(prefix='colorformset', instance=itemmaster)
     formset6 = coa_parameter_formset(prefix='coaformset', instance=itemmaster)
@@ -211,7 +213,8 @@ def itemmasterdetailedit(request, id=None):
         item = ItemMasterForm(request.POST, instance=itemmaster)
         formset1 = imageformset(request.POST, request.FILES, prefix='imageformset', instance=itemmaster)
         formset2 = rawmaterialformset(request.POST, prefix='rawmaterialformset', instance=itemmaster)
-        formset3 = itemprocessformset(request.POST, prefix='processformset', instance=itemmaster)
+        formset3 = itemprocessformset(request.POST, prefix='processformset', instance=itemmaster,
+                                     queryset=in_process_order(ItemProcess.objects.all()))
         formset4 = itemcolorformset(request.POST, prefix='colorformset', instance=itemmaster)
         formset5 = itemattributeformset(request.POST, prefix='attributeformset', instance=itemmaster)
         formset6 = coa_parameter_formset(request.POST, prefix='coaformset', instance=itemmaster)
@@ -254,7 +257,8 @@ def itemmasterdetailedit(request, id=None):
             item = ItemMasterForm(instance=itemmaster)
             formset1 = imageformset(instance=itemmaster, prefix='imageformset')
             formset2 = rawmaterialformset(instance=itemmaster, prefix='rawmaterialformset')
-            formset3 = itemprocessformset(instance=itemmaster, prefix='processformset')
+            formset3 = itemprocessformset(instance=itemmaster, prefix='processformset',
+                                         queryset=in_process_order(ItemProcess.objects.all()))
             formset5 = itemattributeformset(prefix='attributeformset', instance=itemmaster)
             formset4 = itemcolorformset(prefix='colorformset', instance=itemmaster)
             formset6 = coa_parameter_formset( prefix='coaformset', instance=itemmaster)
@@ -298,7 +302,7 @@ def deepitemclone(request, id=None):
                     gsm=i.gsm,
                     createdby=request.user
                 )
-            processlist = itemmaster.itemprocess.all()
+            processlist = in_process_order(itemmaster.itemprocess.all())
             for i in processlist:
                 ItemProcess.objects.create(
                     itemmaster=item,

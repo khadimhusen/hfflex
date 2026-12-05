@@ -5,6 +5,7 @@ from django.db.models import Q
 
 from customer.models import Customer
 from material.models import Material, MatType, Grade, Unit, Commodity
+from itemmaster.process_order import in_process_order
 from .models import (
     Machine, MachineTask, PouchType, LamiRubber, ItemMaster, ItemImage,
     RawMaterial, Process, ItemProcess, Color, ItemColor, Problem,
@@ -249,9 +250,9 @@ class RawMaterialViewSet(viewsets.ModelViewSet):
 
 
 class ItemProcessViewSet(viewsets.ModelViewSet):
-    queryset = ItemProcess.objects.select_related(
+    queryset = in_process_order(ItemProcess.objects.select_related(
         'itemmaster', 'process', 'unit', 'machine', 'createdby', 'editedby',
-    ).order_by('id')
+    ), 'itemmaster_id')
     serializer_class = ItemProcessSerializer
     permission_classes = [IsItemmasterUserOrCrmReadOnly]
     filterset_fields = ['itemmaster']

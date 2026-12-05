@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 
 from customer.models import Customer, Address
 from material.models import Unit, Material, MatType, Grade
+from itemmaster.process_order import in_process_order
 from itemmaster.models import ItemMaster, Process, Color, AttributeMaster, StdParameter, PouchType, LamiRubber
 from preorder.models import JobName
 from production.models import Stockdetail, JobMaterialStatus
@@ -337,9 +338,9 @@ class JobMaterialViewSet(viewsets.ModelViewSet):
 
 
 class JobProcessViewSet(viewsets.ModelViewSet):
-    queryset = JobProcess.objects.select_related(
+    queryset = in_process_order(JobProcess.objects.select_related(
         'job', 'job__joborder', 'process', 'unit', 'createdby', 'editedby',
-    ).order_by('id')
+    ), 'job_id')
     serializer_class = JobProcessSerializer
     permission_classes = [IsOrderUserOrCrmReadOnly]
     filterset_fields = ['job']
