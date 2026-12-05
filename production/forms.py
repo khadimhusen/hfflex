@@ -12,6 +12,7 @@ from company.models import Company
 from django.db.models import Q
 from employee.models import Worker, Department
 from crispy_forms.helper import FormHelper
+from .querysets import report_machines
 from django.forms.widgets import CheckboxSelectMultiple
 
 
@@ -40,16 +41,23 @@ class InwardMaterialForm(forms.ModelForm):
         fields = "__all__"
 
 
+# The old pages' forms list their fields one by one: a form saves every field it has, so a
+# field the page does not show would come back empty and be wiped. Never use "__all__" here.
 class ProdReportForm(forms.ModelForm):
+    """The report on the old detail page (report/detail.html)."""
     processdate = forms.DateTimeField(input_formats=('%d/%m/%Y %H:%M',))
 
     class Meta:
         model = ProdReport
-        fields = "__all__"  # ['docdate', 'supplier', 'inwarddate']
-        exclude = ['prodprocess']
+        fields = ['machine', 'processdate', 'qty', 'unit', 'totalkg', 'checked', 'approved', 'remark', 'supervisor']
 
     def __init__(self, *args, **kwargs):
         super(ProdReportForm, self).__init__(*args, **kwargs)
+        self.fields['machine'].queryset = report_machines(self.instance.machine_id)
+        # A machine, once set, cannot be removed; older reports without one stay editable.
+        self.fields['machine'].required = bool(self.instance.machine_id)
+        if 'supervisor' not in self.fields:
+            return
         self.fields['supervisor'].queryset = User.objects.filter(department__department_name="supervisor")
 
         if 'supervisor' in self.data:
@@ -65,12 +73,29 @@ class ProdReportForm(forms.ModelForm):
             self.fields['supervisor'].queryset = query.distinct()
 
 
+class ProdReportEditForm(ProdReportForm):
+    """The report on the old edit page (prodreport/reportedit.html), which shows fewer fields."""
+
+    class Meta(ProdReportForm.Meta):
+        fields = ['machine', 'processdate', 'qty', 'unit', 'totalkg']
+
+
+# The output-roll inputs the old pages show.
+OUTPUT_ROLL_FIELDS = ['materialname', 'item_mat_type', 'item_grade', 'size', 'micron', 'qc_status', 'gross_wt',
+                      'tare_wt', 'recieved', 'nos']
+
+
 class NewProdReportForm(forms.ModelForm):
     processdate = forms.DateTimeField(input_formats=('%d/%m/%Y %H:%M',))
 
     class Meta:
         model = ProdReport
-        fields = ["processdate","qty","unit","totalkg","supervisor"]
+        fields = ["processdate","machine","qty","unit","totalkg","supervisor"]
+
+    def __init__(self, *args, **kwargs):
+        super(NewProdReportForm, self).__init__(*args, **kwargs)
+        self.fields['machine'].queryset = report_machines()
+        self.fields['machine'].required = True          # every new report says which machine did the work
 
 
 class ProdOutputForm(forms.ModelForm):
@@ -83,7 +108,7 @@ class ProdOutputForm(forms.ModelForm):
 
     class Meta:
         model = Stockdetail
-        fields = "__all__"
+        fields = OUTPUT_ROLL_FIELDS
 
 
 class ProdOutputAddForm(forms.ModelForm):
@@ -94,7 +119,7 @@ class ProdOutputAddForm(forms.ModelForm):
 
     class Meta:
         model = Stockdetail
-        fields = "__all__"
+        fields = ['content_type', 'object_id', *OUTPUT_ROLL_FIELDS, 'remark']
 
 
 class ProdInputForm(forms.ModelForm):
@@ -103,7 +128,7 @@ class ProdInputForm(forms.ModelForm):
 
     class Meta:
         model = ProdInput
-        fields = "__all__"
+        fields = ['material', 'grossinput', 'returned', 'inputqty', 'wtgain']
 
     def __init__(self, prodreport=None, createdby=None, *args, **kwargs):
         super(ProdInputForm, self).__init__(*args, **kwargs)

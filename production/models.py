@@ -6,7 +6,7 @@ from django.contrib.contenttypes.models import ContentType
 from order.models import JobProcess, JobMaterial
 from customer.models import Customer, Address
 from company.models import Company, default_company_id
-from itemmaster.models import Problem, Process
+from itemmaster.models import Machine, Problem, Process
 from django.db.models import Sum
 from employee.models import Worker
 from quality.models import QCTest
@@ -164,6 +164,8 @@ class Inward(models.Model):
 
 class ProdReport(models.Model):
     prodprocess = models.ForeignKey(JobProcess, related_name='jobreport', on_delete=models.PROTECT)
+    # The machine the work ran on. Optional: reports from before this field have none.
+    machine = models.ForeignKey(Machine, null=True, blank=True, on_delete=models.PROTECT, related_name='prodreports')
     processdate = models.DateTimeField()
     qty = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
     unit = models.ForeignKey(Unit, null=True, blank=True, on_delete=models.PROTECT)

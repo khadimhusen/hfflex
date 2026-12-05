@@ -5,7 +5,7 @@ from .api_viewsets import (
     SupplierLookupViewSet, CustomerLookupViewSet, CompanyLookupViewSet, AddressLookupViewSet, WorkerLookupViewSet,
     ProblemLookupViewSet, QcTestLookupViewSet, ProductionProblemLookupViewSet,
     MaterialLookupViewSet, MatTypeLookupViewSet, GradeLookupViewSet, UnitLookupViewSet,
-    SupervisorLookupViewSet, JobProcessLookupViewSet, ProdInputMaterialLookupViewSet,
+    SupervisorLookupViewSet, MachineLookupViewSet, JobProcessLookupViewSet, ProdInputMaterialLookupViewSet,
     InwardViewSet, InwardStockViewSet,
     ProdReportViewSet, ProdInputViewSet, ProdOutputViewSet, ProdPersonViewSet, ProdProblemViewSet, JobQcViewSet,
     StockdetailReportViewSet, StockdetailEditViewSet, ProblemTagViewSet, JobMaterialStatusViewSet,
@@ -27,6 +27,7 @@ router.register('mattype-lookup', MatTypeLookupViewSet, basename='production-mat
 router.register('grade-lookup', GradeLookupViewSet, basename='production-grade-lookup')
 router.register('unit-lookup', UnitLookupViewSet, basename='production-unit-lookup')
 router.register('supervisor-lookup', SupervisorLookupViewSet, basename='production-supervisor-lookup')
+router.register('machine-lookup', MachineLookupViewSet, basename='production-machine-lookup')
 router.register('jobprocess-lookup', JobProcessLookupViewSet, basename='production-jobprocess-lookup')
 router.register('prodinput-material-lookup', ProdInputMaterialLookupViewSet, basename='production-prodinput-material-lookup')
 

@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from company.models import Company
 from customer.models import Customer, Address
 from material.models import Material, MatType, Grade, Unit
-from itemmaster.models import Problem
+from itemmaster.models import Machine, Problem
 from employee.models import Worker
 from quality.models import QCTest
 from order.models import JobProcess, Job
@@ -24,7 +24,7 @@ from .api_serializers import (
     SupplierLookupSerializer, CustomerLookupSerializer, CompanyLookupSerializer, AddressLookupSerializer, WorkerLookupSerializer,
     ProblemLookupSerializer, QcTestLookupSerializer, ProductionProblemLookupSerializer,
     MaterialLookupSerializer, MatTypeLookupSerializer, GradeLookupSerializer, UnitLookupSerializer,
-    SupervisorLookupSerializer, JobProcessLookupSerializer,
+    SupervisorLookupSerializer, MachineLookupSerializer, JobProcessLookupSerializer,
     StockdetailLineSerializer, InwardSerializer,
     ProdReportSerializer, ProdReportListSerializer, ProdInputSerializer, ProdPersonSerializer, ProdProblemSerializer, JobQcSerializer,
     ProblemTagSerializer, OtherDispatchItemSerializer, DispatchRegisterSerializer, DispatchableStockSerializer,
@@ -129,6 +129,13 @@ class UnitLookupViewSet(viewsets.ReadOnlyModelViewSet):
 class SupervisorLookupViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = supervisor_users().order_by('first_name', 'last_name')
     serializer_class = SupervisorLookupSerializer
+    permission_classes = [IsProductionReportUser]
+
+
+class MachineLookupViewSet(viewsets.ReadOnlyModelViewSet):
+    """Machines a production report can name."""
+    queryset = Machine.objects.filter(active=True).order_by('machinename')
+    serializer_class = MachineLookupSerializer
     permission_classes = [IsProductionReportUser]
 
 
@@ -248,7 +255,7 @@ class ProdReportViewSet(viewsets.ModelViewSet):
     http_method_names = ['get', 'post', 'patch', 'head', 'options']
     queryset = ProdReport.objects.select_related(
         'prodprocess', 'prodprocess__job', 'prodprocess__job__joborder__customer', 'prodprocess__process',
-        'unit', 'supervisor', 'createdby', 'editedby',
+        'machine', 'unit', 'supervisor', 'createdby', 'editedby',
     )
     serializer_class = ProdReportSerializer
     permission_classes = [IsProductionReportUser]

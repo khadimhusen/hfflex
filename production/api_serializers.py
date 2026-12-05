@@ -7,7 +7,7 @@ from rest_framework import serializers
 from company.models import Company
 from customer.models import Customer, Address
 from material.models import Material, MatType, Grade, Unit
-from itemmaster.models import Problem
+from itemmaster.models import Machine, Problem
 from employee.models import Worker
 from quality.models import QCTest
 from order.models import JobProcess, JobMaterial, Job
@@ -15,7 +15,7 @@ from .models import (
     Inward, Stockdetail, ProdReport, ProdInput, ProdPerson, ProdProblem, JobQc,
     DispatchRegister, OtherDispatchItem, ProductionProblem, ProblemTag, JobMaterialStatus,
 )
-from .querysets import supervisor_users
+from .querysets import report_machines, supervisor_users
 
 
 # ---- lookups --------------------------------------------------------------
@@ -100,6 +100,12 @@ class SupervisorLookupSerializer(serializers.Serializer):
 
     def get_name(self, obj):
         return obj.get_full_name() or obj.username
+
+
+class MachineLookupSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Machine
+        fields = ['id', 'machinename']
 
 
 class JobProcessLookupSerializer(serializers.ModelSerializer):
@@ -282,6 +288,7 @@ class ProdReportListSerializer(serializers.ModelSerializer):
     process_status = serializers.CharField(source='prodprocess.status', read_only=True)
     unit_display = serializers.CharField(source='unit.unit', read_only=True, default=None)
     supervisor_name = serializers.CharField(source='supervisor.get_full_name', read_only=True, default=None)
+    machine_name = serializers.CharField(source='machine.machinename', read_only=True, default=None)
     created_by_name = serializers.CharField(source='createdby.get_full_name', read_only=True, default=None)
     wastepercentage = serializers.SerializerMethodField()
 
@@ -289,7 +296,8 @@ class ProdReportListSerializer(serializers.ModelSerializer):
         model = ProdReport
         fields = [
             'id', 'prodprocess', 'job_id', 'job_itemname', 'process_display', 'process_status',
-            'processdate', 'qty', 'unit', 'unit_display', 'totalkg', 'checked', 'approved', 'remark',
+            'machine', 'machine_name', 'processdate', 'qty', 'unit', 'unit_display', 'totalkg', 'checked',
+            'approved', 'remark',
             'supervisor', 'supervisor_name', 'wastepercentage',
             'created', 'createdby', 'created_by_name', 'edited', 'editedby',
         ]
@@ -320,6 +328,7 @@ class ProdReportSerializer(serializers.ModelSerializer):
     process_status = serializers.CharField(source='prodprocess.status', read_only=True)
     unit_display = serializers.CharField(source='unit.unit', read_only=True, default=None)
     supervisor_name = serializers.CharField(source='supervisor.get_full_name', read_only=True, default=None)
+    machine_name = serializers.CharField(source='machine.machinename', read_only=True, default=None)
     created_by_name = serializers.CharField(source='createdby.get_full_name', read_only=True, default=None)
 
     grossinput = serializers.ReadOnlyField()
@@ -341,7 +350,8 @@ class ProdReportSerializer(serializers.ModelSerializer):
         model = ProdReport
         fields = [
             'id', 'prodprocess', 'job_id', 'job_itemname', 'process_display', 'process_status',
-            'processdate', 'qty', 'unit', 'unit_display', 'totalkg', 'checked', 'approved', 'remark',
+            'machine', 'machine_name', 'processdate', 'qty', 'unit', 'unit_display', 'totalkg', 'checked',
+            'approved', 'remark',
             'supervisor', 'supervisor_name',
             'grossinput', 'totalbalance', 'totalinput', 'totalwtgain', 'grossoutput', 'netoutput',
             'grosstarewt', 'grossrecieved', 'grossnos', 'wastepercentage',
@@ -353,10 +363,22 @@ class ProdReportSerializer(serializers.ModelSerializer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['supervisor'].queryset = supervisor_users()
+        if 'machine' in self.fields:
+            self.fields['machine'].queryset = report_machines(getattr(self.instance, 'machine_id', None))
         if self.instance is not None:
             # prodprocess is set once at creation (addprodreport) and never
             # editable after — matches ProdReportForm's exclude=['prodprocess'].
             self.fields['prodprocess'].read_only = True
+
+    def validate(self, attrs):
+        # Every new report says which machine did the work. Older reports without one stay
+        # editable, but a machine, once there, cannot be removed.
+        if self.instance is None:
+            if not attrs.get('machine'):
+                raise serializers.ValidationError({'machine': ['Choose the machine.']})
+        elif 'machine' in attrs and attrs['machine'] is None and self.instance.machine_id:
+            raise serializers.ValidationError({'machine': ['A machine is required.']})
+        return attrs
 
 
 class ProdInputSerializer(serializers.ModelSerializer):

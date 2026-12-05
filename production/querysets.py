@@ -21,3 +21,11 @@ def supervisor_users():
     """'supervisor' department — ProdReportForm scopes its supervisor field
     to this exact queryset."""
     return User.objects.filter(department__department_name__iexact='supervisor', is_active=True)
+
+
+def report_machines(current_id=None):
+    """The machines a production report can name: the active ones, plus the one the
+    report already has (so editing an old report never drops a retired machine)."""
+    from django.db.models import Q
+    from itemmaster.models import Machine
+    return Machine.objects.filter(Q(active=True) | Q(pk=current_id)).order_by('machinename')

@@ -22,7 +22,7 @@ class ProdReportFilter(django_filters.FilterSet):
         # the API list reports for one specific JobProcess (the "Reports"
         # link on the job's Processes tab), same additive pattern as
         # order.JobFilter's 'joborder'.
-        fields = ['prodprocess', 'prodprocess__status', "checked","approved"]
+        fields = ['prodprocess', 'prodprocess__status', 'machine', "checked","approved"]
 
 
 class StockFilter(django_filters.FilterSet):

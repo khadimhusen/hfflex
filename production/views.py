@@ -16,7 +16,7 @@ from .models import (Inward, Stockdetail, ProdReport, ProdInput, ProdPerson, Job
 
 from order.models import JobProcess, JobMaterial, Job
 from myproject.access import accessview
-from .forms import (InwardForm, InwardMaterialForm, ProdReportForm, NewProdReportForm, ProdOutputForm,
+from .forms import (InwardForm, InwardMaterialForm, ProdReportForm, ProdReportEditForm, NewProdReportForm, ProdOutputForm,
                     ProdOutputAddForm, ProdInputForm, JobMaterialStatusForm, ProdInputEditForm,
                     DispatchForm, JobAllotementForm, StockMaterailAlloteForm, AddPersonForm,
                     StockMaterailUsedForm, ProdInputBlankForm, DispatchNewForm, AddProblemForm, StockMaterailEditForm,
@@ -124,7 +124,7 @@ def inwardedit(request, id):
 def addprodreport(request):
     id = request.GET.get('q', None)
     jobprocess = get_object_or_404(JobProcess, id=id)
-    context = {}
+    context = {'instance': jobprocess}
     if request.method == 'POST':
         main_form = NewProdReportForm(request.POST)
         context['main_form'] = main_form
@@ -145,6 +145,16 @@ def addprodreport(request):
         return render(request, 'prodreport/add.html', context)
 
 
+def _stamp_rows(formset, user):
+    """Who added or changed each row of an inline formset; call before formset.save()."""
+    for form in formset.forms:
+        if form.has_changed():
+            if form.instance.pk:
+                form.instance.editedby = user
+            else:
+                form.instance.createdby = user
+
+
 @login_required(login_url='/login/')
 @accessview
 def prodreportedit(request, id=None):
@@ -156,7 +166,7 @@ def prodreportedit(request, id=None):
     formset2 = inlineformset_factory(ProdReport, ProdInput, form=ProdInputForm)
     parentform = modelform_factory(JobProcess, fields=('status',))
     if request.method == 'POST':
-        main_form = ProdReportForm(request.POST or None, instance=instance)
+        main_form = ProdReportEditForm(request.POST or None, instance=instance)
         statusform = parentform(request.POST, instance=parent, prefix='statusform')
         prodformset = formset1(request.POST or None, prefix='prodformset', instance=instance)
         inputformset = formset2(request.POST or None, prefix='inputformset', instance=instance,
@@ -167,8 +177,11 @@ def prodreportedit(request, id=None):
         context['input_form'] = inputformset
         context['instance'] = instance
         if main_form.is_valid() and prodformset.is_valid() and inputformset.is_valid() and statusform.is_valid():
+            main_form.instance.editedby = user
             main_form.save()
             statusform.save()
+            _stamp_rows(prodformset, user)
+            _stamp_rows(inputformset, user)
             prodformset.save()
             inputformset.save()
             messages.success(request, 'report saved ')
@@ -178,7 +191,7 @@ def prodreportedit(request, id=None):
             messages.success(request, 'something gone wrong')
             return render(request, 'prodreport/reportedit.html', context)
     else:
-        main_form = ProdReportForm(instance=instance)
+        main_form = ProdReportEditForm(instance=instance)
         statusform = parentform(instance=parent, prefix='statusform')
         prodformset = formset1(prefix='prodformset', instance=instance)
         inputformset = formset2(prefix='inputformset', instance=instance,
@@ -259,6 +272,7 @@ def prodreporteditoutput(request, id=None):
 
     if request.method == 'POST':
         if outputform.is_valid() and problemformset.is_valid():
+            outputform.instance.editedby = request.user
             outputform.save()
             problemformset.save()
             messages.success(request, 'Output detail Updated Succesfully')
@@ -280,6 +294,7 @@ def prodreportaddoutput(request, id=None):
         outputform = ProdOutputAddForm(request.POST or None, initial={'content_type': ct, 'object_id': id})
         if outputform.is_valid():
             a = outputform.save(commit=False)
+            a.createdby = request.user
             a.save()
             messages.success(request, 'New roll added successfully')
             return redirect('production:prodreportdetail', id=id)
@@ -354,31 +369,25 @@ def prodreportdetail(request, id=None):
     if request.method == 'POST':
         main_form = ProdReportForm(request.POST or None, instance=instance)
         statusform = parentform(request.POST, instance=parent, prefix='statusform')
-        context['main_form'] = main_form
-        context['statusform'] = statusform
         if main_form.is_valid() and statusform.is_valid():
+            main_form.instance.editedby = request.user
             main_form.save()
             statusform.save()
             messages.success(request, 'report saved ')
             return redirect('production:prodreportdetail', id=id)
-        else:
-            messages.success(request, 'something gone wrong')
-            return render(request, 'report/detail.html', context)
+        messages.success(request, 'something gone wrong')
     else:
         main_form = ProdReportForm(instance=instance)
         statusform = parentform(instance=parent, prefix='statusform')
-        outputform = ProdOutputAddForm(initial={'content_type': ct, 'object_id': id})
-        inputform = ProdInputBlankForm(prodreport=instance)
-        personform = AddPersonForm()
-        problemform = modelform_factory(ProdProblem, fields=('problem', 'timewaste', 'action',), )
-        context['main_form'] = main_form
-        context['statusform'] = statusform
-        context['inputform'] = inputform
-        context['outputform'] = outputform
-        context['personform'] = personform
-        context['problemform'] = problemform
-        context['jobqcform']=AddJobQcForm(instance=instance)
-        return render(request, 'report/detail.html', context)
+    # the whole page is built either way, so a form with a mistake is shown again with its message
+    context['main_form'] = main_form
+    context['statusform'] = statusform
+    context['inputform'] = ProdInputBlankForm(prodreport=instance)
+    context['outputform'] = ProdOutputAddForm(initial={'content_type': ct, 'object_id': id})
+    context['personform'] = AddPersonForm()
+    context['problemform'] = modelform_factory(ProdProblem, fields=('problem', 'timewaste', 'action',), )
+    context['jobqcform'] = AddJobQcForm(instance=instance)
+    return render(request, 'report/detail.html', context)
 
 
 @login_required(login_url='/login/')
@@ -832,6 +841,7 @@ def addoutputhtmx(request, id=None):
         outputform = ProdOutputAddForm(request.POST or None, initial={'content_type': ct, 'object_id': id})
         if outputform.is_valid():
             a = outputform.save(commit=False)
+            a.createdby = request.user
             a.save()
             messages.success(request, 'Output Entry Done Successfully!')
             outputform = ProdOutputAddForm(initial={'content_type': ct, 'object_id': id})

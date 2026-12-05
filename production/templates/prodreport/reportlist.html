@@ -23,6 +23,9 @@
                             <div class="form-group col-md-2 mb-0 ">
                                 {{myFilter.form.prodprocess__status|as_crispy_field}}
                             </div>
+                            <div class="form-group col-md-2 mb-0 ">
+                                {{myFilter.form.machine|as_crispy_field}}
+                            </div>
                             <div class="form-group col-md-1 mb-0 ">
                                 {{myFilter.form.checked|as_crispy_field}}
                             </div>
@@ -60,6 +63,7 @@
                             <tr>
                                 <th>Processname</th>
                                 <th>Process</th>
+                                <th>Machine</th>
                                 <th>Status</th>
                                 <th>Processdate</th>
                                 <th>Total</th>
@@ -72,6 +76,7 @@
                             <tr>
                                 <td>{{report.prodprocess.process.process}}</td>
                                 <td>{{report.prodprocess}}</td>
+                                <td>{{report.machine|default_if_none:""}}</td>
                                 <td>{{report.prodprocess.status}}</td>
                                 <td>{{report.processdate}}</td>
                                 <td>{{report.qty}}-{{report.unit}}</td>
