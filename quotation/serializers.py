@@ -22,12 +22,13 @@ class QuotationItemSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
-        """Without a material rate there is nothing to price a Kg by:
+        """A material rate of 0 is a rate (a free item) and is accepted as it is. Only an EMPTY one
+        counts as missing. Without a material rate there is nothing to price a Kg by:
         QuotationItem.save() can't derive per_pouch_cost (material_rate /
         pouch_per_kg), and itemtotalcost for a Kg item is material_rate x moq,
         i.e. 0. So such an item has to be sold per pouch, with the pouch cost
         typed in by hand."""
-        if not attrs.get('material_rate'):
+        if attrs.get('material_rate') is None:
             errors = {}
             if not attrs.get('per_pouch_cost'):
                 errors['per_pouch_cost'] = 'Required when there is no material rate.'
