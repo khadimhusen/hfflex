@@ -15,7 +15,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from crm.querysets import is_hr
+from crm.querysets import can_use_attendance
 from employee.models import Worker
 
 from . import actions, services, shifts
@@ -32,11 +32,11 @@ ROLE_CHOICES = [('', 'Automatic')] + ROLES
 
 
 def hr_page(view):
-    """Signed in, and allowed to see attendance (HR: staff, superusers, the 'hr' department)."""
+    """Signed in, and allowed to use attendance (HR, or the 'attendance' department)."""
     @wraps(view)
     def inner(request, *args, **kwargs):
-        if not is_hr(request.user):
-            raise PermissionDenied('Attendance is for HR only.')
+        if not can_use_attendance(request.user):
+            raise PermissionDenied('Attendance is only for HR and the attendance department.')
         return view(request, *args, **kwargs)
     return login_required(login_url='/login/')(inner)
 

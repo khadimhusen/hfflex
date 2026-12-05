@@ -13,7 +13,7 @@ from django.db.models import (OuterRef, Subquery, F, Q, ExpressionWrapper, DateT
 from django.db.models.functions import Coalesce, TruncMonth
 from datetime import date
 
-from .querysets import crm_users, is_hr
+from .querysets import can_use_attendance, crm_users, is_hr
 
 
 def _add_months(d, offset):
@@ -348,8 +348,8 @@ def me_payload(u):
     is_meetings = True
     # HR = staff, superusers and the 'hr' department (crm.querysets.is_hr).
     is_hr_user = is_hr(u)
-    # Worker attendance: HR only (matches attendance.permissions.IsAttendanceUser).
-    is_attendance = is_hr_user
+    # Worker attendance: HR and the 'attendance' department (matches attendance.permissions.IsAttendanceUser).
+    is_attendance = can_use_attendance(u)
     # Screen time: only directors read the report. Every other login reports its active time
     # (track_usage), except a machine's own login.
     from usage.permissions import is_director

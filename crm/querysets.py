@@ -41,3 +41,16 @@ def is_hr(user):
     if user.is_staff or user.is_superuser:
         return True
     return hr_department_users().filter(id=user.id).exists()
+
+
+def attendance_department_users():
+    """Users in the 'attendance' department: the worker attendance module and nothing else of HR's."""
+    return User.objects.filter(department__department_name__iexact='attendance', is_active=True)
+
+
+def can_use_attendance(user):
+    """Who may open and use worker attendance: HR (see is_hr), plus anybody in the 'attendance'
+    department. Add a user to that department (admin, Departments) to give them attendance only."""
+    if not user or not user.is_authenticated:
+        return False
+    return is_hr(user) or attendance_department_users().filter(id=user.id).exists()
