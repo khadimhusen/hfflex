@@ -50,10 +50,19 @@ class ReportContentTests(PdfBase):
     def test_daily_shows_the_day_with_its_times_and_hours(self):
         report = pdfs.daily_report(D, search='pdf worker')
         (row,) = self.rows(report)
-        self.assertEqual(row[:7], ['6701', 'PDF WORKER', 'Present', '1st', '08:00', '17:30', ''])
-        self.assertEqual((row[7], row[8]), ('9:30', '1:30'))
+        self.assertEqual(row[:9], ['6701', 'PDF WORKER', 'Present', '1st', '08:00', '', '', '', '17:30'])
+        self.assertEqual((row[9], row[10]), ('9:30', '1:30'))
         self.assertIn('Daily Attendance - Monday, 05/03/2001', report['title'])
         self.assertEqual(report['filename'], 'attendance_daily_2001-03-05.pdf')
+
+    def test_daily_shows_when_the_break_began_and_ended(self):
+        services.record_punches([{'emp_code': '6702', 'punched_at': at(6, h, m)}
+                                 for h, m in ((8, 0), (12, 30), (13, 15), (17, 30))])
+        report = pdfs.daily_report(datetime.date(2001, 3, 6), search='pdf other')
+        section = report['sections'][0]
+        self.assertEqual(section['header'][4:9], ['In', 'Break On', 'Break Off', 'Break Time', 'Out'])
+        self.assertEqual(section['rows'][0][4:9], ['08:00', '12:30', '13:15', '0:45', '17:30'])
+        self.assertEqual((len(section['header']), sum(section['widths'])), (12, 277))
 
     def test_daily_follows_the_status_filter(self):
         names = [r[1] for r in self.mine(pdfs.daily_report(D, status='review', search='pdf'))]

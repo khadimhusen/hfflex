@@ -46,8 +46,8 @@
                 <table class="table table-bordered table-hover table-sm">
                     <thead class="thead-dark">
                     <tr>
-                        <th>Code</th><th>Worker</th><th>Status</th><th>Shift</th><th>In</th><th>Out</th>
-                        <th class="text-right">Break</th><th class="text-right">Hours</th><th class="text-right">OT</th>
+                        <th>Code</th><th>Worker</th><th>Status</th><th>Shift</th><th>In</th><th>Break On</th><th>Break Off</th>
+                        <th class="text-right">Break Time</th><th>Out</th><th class="text-right">Hours</th><th class="text-right">OT</th>
                         <th>Remarks</th><th style="width: 170px">Mark</th>
                     </tr>
                     </thead>
@@ -68,8 +68,10 @@
                         </td>
                         <td>{{ row.shift }}</td>
                         <td class="nowrap">{{ row.in_time|clock:day }}</td>
+                        <td class="nowrap">{{ row.break_start|clock:day }}</td>
+                        <td class="nowrap">{{ row.break_end|clock:day }}</td>
+                        <td class="text-right">{{ row.break_minutes|hours }}</td>
                         <td class="nowrap">{{ row.out_time|clock:day }}</td>
-                        <td class="text-right" {% if row.break_start %}title="{{ row.break_start|clock:day }} - {{ row.break_end|clock:day }}"{% endif %}>{{ row.break_minutes|hours }}</td>
                         <td class="text-right">{{ row.worked_minutes|hours }}</td>
                         <td class="text-right">{{ row.overtime_minutes|hours }}</td>
                         <td>{{ row.remarks }}</td>
@@ -89,7 +91,7 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="11" class="text-center text-muted py-4">
+                    <tr><td colspan="13" class="text-center text-muted py-4">
                         {% if total %}No workers match.{% else %}No workers on the roster for this date.{% endif %}</td></tr>
                     {% endfor %}
                     </tbody>

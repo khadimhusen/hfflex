@@ -89,15 +89,18 @@ def daily_report(day, status='', search=''):
             continue
         body.append([worker.emp_code or '', worker.worker_name, row.get_status_display() if row else 'Not marked',
                      row.shift if row else '', _clock(row.in_time, day) if row else '',
-                     _clock(row.out_time, day) if row else '', hours_text(row.break_minutes) if row else '',
+                     _clock(row.break_start, day) if row else '', _clock(row.break_end, day) if row else '',
+                     hours_text(row.break_minutes) if row else '', _clock(row.out_time, day) if row else '',
                      hours_text(row.worked_minutes) if row else '', hours_text(row.overtime_minutes) if row else '',
                      row.remarks if row else ''])
     return {
         'title': f'Daily Attendance - {day.strftime("%A")}, {_date(day)}', 'filename': f'attendance_daily_{day.isoformat()}.pdf',
         'lines': [SEP.join(f'{label}: {counts.get(key, 0)}' for key, label in labels),
                   _join(_filters(Status=dict(labels).get(status), Search=search), f'Showing {len(body)} of {len(rows)}')],
-        'sections': [{'header': ['Code', 'Worker', 'Status', 'Shift', 'In', 'Out', 'Break', 'Hours', 'OT', 'Remarks'],
-                      'widths': [14, 55, 25, 16, 26, 26, 14, 14, 12, 75], 'rows': body, 'empty': 'No workers match.'}],
+        'sections': [{'header': ['Code', 'Worker', 'Status', 'Shift', 'In', 'Break On', 'Break Off', 'Break Time', 'Out',
+                                 'Hours', 'OT', 'Remarks'],
+                      'widths': [14, 48, 23, 15, 20, 20, 20, 17, 22, 14, 12, 52], 'rows': body,
+                      'empty': 'No workers match.'}],
     }
 
 
