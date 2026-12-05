@@ -24,6 +24,7 @@ Page layout (A4 = 842pt tall):
 
 import io
 import os
+import re
 
 from django.contrib.auth.decorators import login_required
 from django.http import FileResponse
@@ -36,6 +37,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch, mm
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas as PdfCanvas
 from reportlab.platypus import (
@@ -67,7 +69,6 @@ FOOTER_H = 55  # pt reserved at bottom for page number / signature
 FRAME_X = MARGIN_L
 FRAME_Y = FOOTER_H
 FRAME_W = W - MARGIN_L - MARGIN_R
-FRAME_H = H - HEADER_H - FOOTER_H
 
 
 # ── Numbered canvas ───────────────────────────────────────────────────────────
@@ -113,6 +114,66 @@ def _drawpath(c, start, nodes):
     c.drawPath(path, stroke=1, fill=1)
 
 
+# ── Customer block: customer, address and contact, wrapped to the page ───────
+PARTY_FONT, PARTY_SIZE = 'arial', 9
+PARTY_ROW_GAP = 13   # between Customer, Address and Contact
+PARTY_WRAP_GAP = 11  # between the lines of one of them
+
+
+def wrap_text(text, width, font=PARTY_FONT, size=PARTY_SIZE):
+    """`text` as lines no wider than `width` points: broken at spaces and commas, and inside a word
+    only when that word alone is wider than the line. Line breaks that were typed are kept."""
+    fits = lambda value: stringWidth(value.rstrip(), font, size) <= width
+    lines = []
+    for typed in str(text or '').splitlines():
+        line = ''
+        for piece in re.findall(r'[^\s,]*,|[^\s,]+|\s+', typed):
+            if fits(line + piece):
+                line += piece
+                continue
+            if line.strip():
+                lines.append(line.rstrip())
+            line = piece.lstrip()
+            while len(line) > 1 and not fits(line):
+                cut = len(line) - 1
+                while cut > 1 and not fits(line[:cut]):
+                    cut -= 1
+                lines.append(line[:cut])
+                line = line[cut:]
+        if line.strip():
+            lines.append(line.strip())
+    return lines or ['-']
+
+
+def party_block(quote, right_edge):
+    """Where each line of the customer block goes: ([(drop below the first line, indent, text)],
+    extra height). The extra height is what wrapping adds to the usual three lines."""
+    rows, drop, extra = [], 0, 0
+    for label, value in (('Customer : ', (quote.partyname or '').upper()),
+                         ('Address  : ', quote.add),
+                         ('Contact  : ', quote.contact)):
+        indent = stringWidth(label, PARTY_FONT, PARTY_SIZE)
+        lines = wrap_text(value, right_edge - MARGIN_L - indent)
+        if rows:
+            drop += PARTY_ROW_GAP
+        rows.append((drop, 0, label + lines[0]))
+        for line in lines[1:]:          # continuation lines start under the value, not under the label
+            drop += PARTY_WRAP_GAP
+            extra += PARTY_WRAP_GAP
+            rows.append((drop, indent, line))
+    return rows, extra
+
+
+def draw_party_block(canvas, rows, top):
+    for drop, indent, text in rows:
+        canvas.drawString(MARGIN_L + indent, top - drop, text)
+
+
+def header_height(extra):
+    """Room for the letterhead and customer block; the table moves down only when it has to."""
+    return max(HEADER_H, 152 + extra + 8)
+
+
 # ── Main view ─────────────────────────────────────────────────────────────────
 @login_required(login_url='/login/')
 @accessview
@@ -123,6 +184,9 @@ def quotepdf(_, id):
     styles = getSampleStyleSheet()
     styleN = styles['BodyText']
     styleN.leading = 11
+
+    party_rows, party_extra = party_block(quote, W - MARGIN_R)
+    header_h = header_height(party_extra)
 
     # ── Header callback — called once per page automatically ──────────────────
     def draw_header(canvas, doc):
@@ -190,15 +254,12 @@ def quotepdf(_, id):
         canvas.setFont('arial', 9);
         canvas.setFillColorRGB(0.1, 0.1, 0.1)
         y = H - 118
-        canvas.drawString(MARGIN_L, y, f'Customer : {quote.partyname.upper()}')
-        # canvas.drawRightString(W - MARGIN_R, y, f'Date : {quote.quotedate.strftime("%d/%m/%Y")}')
-        canvas.drawString(MARGIN_L, y - 13, f'Address  : {quote.add or "-"}')
-        canvas.drawString(MARGIN_L, y - 26, f'Contact  : {quote.contact or "-"}')
+        draw_party_block(canvas, party_rows, y)
 
         # Divider below customer block
         canvas.setStrokeColorRGB(0.7, 0.7, 0.7);
         canvas.setLineWidth(0.5)
-        canvas.line(MARGIN_L, H - 152, W - MARGIN_R, H - 152)
+        canvas.line(MARGIN_L, H - 152 - party_extra, W - MARGIN_R, H - 152 - party_extra)
 
         canvas.restoreState()
 
@@ -217,14 +278,14 @@ def quotepdf(_, id):
         draw_footer(canvas, doc)
 
     # ── Document + frame ──────────────────────────────────────────────────────
-    frame = Frame(FRAME_X, FRAME_Y, FRAME_W, FRAME_H, id='body', showBoundary=False)
+    frame = Frame(FRAME_X, FRAME_Y, FRAME_W, H - header_h - FOOTER_H, id='body', showBoundary=False)
     doc = BaseDocTemplate(
         buffer,
         pagesize=A4,
         pageTemplates=[PageTemplate(id='main', frames=[frame], onPage=on_page)],
         leftMargin=MARGIN_L,
         rightMargin=MARGIN_R,
-        topMargin=HEADER_H,
+        topMargin=header_h,
         bottomMargin=FOOTER_H,
     )
 
@@ -384,23 +445,28 @@ def letterheadquotepdf(_, id):
     styleN.leading = 11
 
     # ── Header callback — called once per page automatically ──────────────────
+    # Date and quote number sit at the right of the customer block, so its text stops short of them
+    date_text = f'Date : {quote.quotedate.strftime("%d/%m/%Y")}'
+    number_text = f'Quote No : {quote.id or "-"}'
+    beside = max(stringWidth(t, PARTY_FONT, PARTY_SIZE) for t in (date_text, number_text))
+    party_rows, party_extra = party_block(quote, W - MARGIN_R - beside - 12)
+    header_h = HEADER_H + party_extra
+
     def draw_header(canvas, doc):
         canvas.saveState()
 
-        # Divider below letterhead
+        # Divider below the customer block
         canvas.setFillColor(black);
         canvas.setStrokeColor(black)
-        _drawpath(canvas, [MARGIN_L, H - 190], [(W - MARGIN_R, H - 190)])
+        _drawpath(canvas, [MARGIN_L, H - header_h], [(W - MARGIN_R, H - header_h)])
 
         # ── Customer block (drawn as canvas text, always at same Y) ──────────
         canvas.setFont('arial', 9);
         canvas.setFillColorRGB(0.1, 0.1, 0.1)
         y = H - 160
-        canvas.drawString(MARGIN_L, y, f'Customer : {quote.partyname.upper()}')
-        canvas.drawRightString(W - MARGIN_R, y, f'Date : {quote.quotedate.strftime("%d/%m/%Y")}')
-        canvas.drawRightString(W - MARGIN_R, y - 13, f'Quote No : {quote.id or "-"}')
-        canvas.drawString(MARGIN_L, y - 13, f'Address  : {quote.add or "-"}')
-        canvas.drawString(MARGIN_L, y - 26, f'Contact  : {quote.contact or "-"}')
+        canvas.drawRightString(W - MARGIN_R, y, date_text)
+        canvas.drawRightString(W - MARGIN_R, y - 13, number_text)
+        draw_party_block(canvas, party_rows, y)
         canvas.restoreState()
 
     # ── Footer callback ───────────────────────────────────────────────────────
@@ -418,14 +484,14 @@ def letterheadquotepdf(_, id):
         draw_footer(canvas, doc)
 
     # ── Document + frame ──────────────────────────────────────────────────────
-    frame = Frame(FRAME_X, FRAME_Y, FRAME_W, FRAME_H, id='body', showBoundary=False)
+    frame = Frame(FRAME_X, FRAME_Y, FRAME_W, H - header_h - FOOTER_H, id='body', showBoundary=False)
     doc = BaseDocTemplate(
         buffer,
         pagesize=A4,
         pageTemplates=[PageTemplate(id='main', frames=[frame], onPage=on_page)],
         leftMargin=MARGIN_L,
         rightMargin=MARGIN_R,
-        topMargin=HEADER_H,
+        topMargin=header_h,
         bottomMargin=FOOTER_H,
     )
 
@@ -601,6 +667,9 @@ def quotepdf_v2(_, id):
         'firoj': 'static/images/firojsign.png',
     }
 
+    party_rows, party_extra = party_block(quote, W - MARGIN_R)
+    header_h = header_height(party_extra)
+
     def draw_header(canvas, doc):
         canvas.saveState()
 
@@ -663,37 +732,11 @@ def quotepdf_v2(_, id):
         # -- Customer block --------------------------------------------
         canvas.setFont('arial', 9); canvas.setFillColorRGB(0.1, 0.1, 0.1)
         y = H - 118
-        canvas.drawString(MARGIN_L, y, f'Customer : {quote.partyname.upper()}')
+        draw_party_block(canvas, party_rows, y)
 
-        # Address split into real lines -- drawString ignores \n entirely,
-        # so a multi-line address used to print as one line with a tofu
-        # glyph where each newline was. Caps at 3 lines so a long address
-        # can't run into the divider/table below; matches this header's
-        # fixed height same as the rest of the block.
-        #
-        # Line 2/3 start exactly under where line 1's address text starts
-        # (measured with stringWidth, not padded with space characters --
-        # Arial isn't monospace, so N spaces don't reliably land at the
-        # same x as the label text they're meant to match).
-        address_label = 'Address  : '
-        address_value_x = MARGIN_L + canvas.stringWidth(address_label, 'arial', 9)
-        address_lines = (quote.add or '-').splitlines() or ['-']
-        for i, line in enumerate(address_lines[:3]):
-            ly = y - 13 - (i * 11)
-            if i == 0:
-                canvas.drawString(MARGIN_L, ly, f'{address_label}{line}')
-            else:
-                canvas.drawString(address_value_x, ly, line)
-        contact_y = y - 13 - (min(len(address_lines), 3) * 11)
-        canvas.drawString(MARGIN_L, contact_y, f'Contact  : {quote.contact or "-"}')
-
-        # Divider below customer block -- positioned relative to contact_y
-        # (which already accounts for however many address lines actually
-        # got drawn) instead of a fixed offset. A fixed H-152 sat only 1pt
-        # above the 3rd address line whenever the address used its full 3
-        # lines, striking straight through that line's text.
+        # Divider below customer block, however many lines it took
         canvas.setStrokeColorRGB(0.7, 0.7, 0.7); canvas.setLineWidth(0.5)
-        canvas.line(MARGIN_L, contact_y - 9, W - MARGIN_R, contact_y - 9)
+        canvas.line(MARGIN_L, H - 152 - party_extra, W - MARGIN_R, H - 152 - party_extra)
 
         canvas.restoreState()
 
@@ -708,14 +751,14 @@ def quotepdf_v2(_, id):
         draw_header(canvas, doc)
         draw_footer(canvas, doc)
 
-    frame = Frame(FRAME_X, FRAME_Y, FRAME_W, FRAME_H, id='body', showBoundary=False)
+    frame = Frame(FRAME_X, FRAME_Y, FRAME_W, H - header_h - FOOTER_H, id='body', showBoundary=False)
     doc = BaseDocTemplate(
         buffer,
         pagesize=A4,
         pageTemplates=[PageTemplate(id='main', frames=[frame], onPage=on_page)],
         leftMargin=MARGIN_L,
         rightMargin=MARGIN_R,
-        topMargin=HEADER_H,
+        topMargin=header_h,
         bottomMargin=FOOTER_H,
     )
 
