@@ -4,7 +4,15 @@
 
 {% block customcss %}
 {{ task_form.media }}
+<!-- select2 is the copy that comes with the Django admin: nothing to download or add -->
+<link rel="stylesheet" href="{% static 'admin/css/vendor/select2/select2.min.css' %}">
 <style>
+/* make the searchable "alloted to" box look like the other Bootstrap fields */
+#div_id_task_alloted_to .select2-container { width: 100% !important; }
+#div_id_task_alloted_to .select2-selection--single { height: calc(1.5em + .75rem + 2px); border-color: #ced4da; }
+#div_id_task_alloted_to .select2-selection__rendered { line-height: calc(1.5em + .75rem); padding-left: .75rem; color: #495057; }
+#div_id_task_alloted_to .select2-selection__arrow { height: calc(1.5em + .75rem); }
+#div_id_task_alloted_to select.is-invalid + .select2-container .select2-selection--single { border-color: #dc3545; }
 .task-form-card { border-top: 4px solid #007bff; }
 .ck-editor__editable_inline { min-height: 160px; }
 </style>
@@ -48,9 +56,16 @@
 {% block javascripts %}
 <link rel="stylesheet" href="{% static 'css/jquery.datetimepicker.min.css' %}">
 <script src="{% static 'js/jquery.datetimepicker.full.min.js' %}"></script>
+<script src="{% static 'admin/js/vendor/select2/select2.full.min.js' %}"></script>
 <script>
 $(function(){
     $("#id_target_date").datetimepicker({ format:'d/m/Y', value: new Date(), minDate: 0 });
+    $("#id_task_alloted_to").select2({ placeholder: 'Search a user', width: '100%' });
+    // put the cursor straight into the search box when the list opens
+    $(document).on('select2:open', function(){
+        var search = document.querySelector('.select2-container--open .select2-search__field');
+        if (search) { search.focus(); }
+    });
 });
 </script>
 {% endblock %}
