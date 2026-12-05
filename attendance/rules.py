@@ -20,5 +20,11 @@ SESSION_SPAN = timedelta(hours=16)
 DAY_SHIFT_FROM_HOUR = 4
 DAY_SHIFT_UNTIL_HOUR = 16
 
+# While a shift is still running, a day that looks unfinished (no out punch yet) is shown as Working,
+# not as Needs Review or Half Day. This long after the shift ends it is judged as usual: time enough
+# for the out punch to arrive from the reader.
+SHIFT_END_GRACE = timedelta(hours=1)
+UNKNOWN_SHIFT_LENGTH = timedelta(hours=12)   # how long a shift is taken to be when the day has none
+
 # Punches this close to the previous one (a double tap on the reader) are the same punch.
 DOUBLE_TAP = timedelta(minutes=2)

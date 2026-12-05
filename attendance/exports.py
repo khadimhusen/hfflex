@@ -10,12 +10,12 @@ from .models import AttendanceDay
 
 LETTER = {
     AttendanceDay.PRESENT: 'P', AttendanceDay.HALF: 'H', AttendanceDay.ABSENT: 'A', AttendanceDay.LEAVE: 'L',
-    AttendanceDay.WEEKLY_OFF: 'WO', AttendanceDay.HOLIDAY: 'HD', AttendanceDay.REVIEW: '?',
+    AttendanceDay.WEEKLY_OFF: 'WO', AttendanceDay.HOLIDAY: 'HD', AttendanceDay.REVIEW: '?', AttendanceDay.WORKING: 'W',
 }
 FILL = {
     AttendanceDay.PRESENT: 'D4EDDA', AttendanceDay.HALF: 'FFF3CD', AttendanceDay.ABSENT: 'F8D7DA',
     AttendanceDay.LEAVE: 'D6EAF8', AttendanceDay.WEEKLY_OFF: 'E5E7E9', AttendanceDay.HOLIDAY: 'E5E7E9',
-    AttendanceDay.REVIEW: 'FFE0B2',
+    AttendanceDay.REVIEW: 'FFE0B2', AttendanceDay.WORKING: 'D1F2EB',
 }
 TOTALS = [(AttendanceDay.PRESENT, 'Present'), (AttendanceDay.HALF, 'Half'), (AttendanceDay.ABSENT, 'Absent'),
           (AttendanceDay.LEAVE, 'Leave'), (AttendanceDay.WEEKLY_OFF, 'Wk off'), (AttendanceDay.HOLIDAY, 'Holiday'),
@@ -34,7 +34,7 @@ def generate_month_xlsx(response, year, month, sheet_rows):
     sheet['A1'] = f'Worker attendance - {calendar.month_name[month]} {year}'
     sheet['A1'].font = Font(bold=True, size=14)
     sheet['A2'] = (f'Generated: {datetime.now().strftime("%d/%m/%Y %H:%M")}.   '
-                   'P present, H half day, A absent, L paid leave, WO weekly off, HD holiday, ? needs review')
+                   'P present, H half day, A absent, L paid leave, WO weekly off, HD holiday, ? needs review, W working')
     sheet['A2'].font = Font(color='808080', size=9)
 
     header = ['Code', 'Worker'] + [str(d) for d in range(1, days + 1)] + [label for _, label in TOTALS] + [

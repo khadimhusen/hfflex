@@ -57,7 +57,7 @@ class DateTimeLocal(forms.DateTimeInput):
 
 class DayForm(_Bootstrap, forms.Form):
     """A person's decision for one worker's day."""
-    status = forms.ChoiceField(choices=AttendanceDay.STATUSES)
+    status = forms.ChoiceField(choices=AttendanceDay.MANUAL_STATUSES)
     shift = forms.ChoiceField(choices=[('', "The worker's own shift")] + shifts.CHOICES, required=False)
     in_time = forms.DateTimeField(label='In', required=False, widget=DateTimeLocal(),
                                   input_formats=['%Y-%m-%dT%H:%M', '%Y-%m-%dT%H:%M:%S'])

@@ -67,10 +67,12 @@ class AttendanceDay(models.Model):
     never overwritten by a rebuild."""
     PRESENT, HALF, ABSENT, LEAVE, WEEKLY_OFF, HOLIDAY, REVIEW = (
         'present', 'half', 'absent', 'leave', 'weekly_off', 'holiday', 'review')
-    STATUSES = [
+    WORKING = 'working'                     # only ever shown, never stored: the shift is not over yet
+    MANUAL_STATUSES = [                     # what a person can mark
         (PRESENT, 'Present'), (HALF, 'Half Day'), (ABSENT, 'Absent'), (LEAVE, 'Paid Leave'),
         (WEEKLY_OFF, 'Weekly Off'), (HOLIDAY, 'Holiday'), (REVIEW, 'Needs Review'),
     ]
+    STATUSES = MANUAL_STATUSES + [(WORKING, 'Working')]
     SHIFTS = shifts.CHOICES
 
     worker = models.ForeignKey(Worker, on_delete=models.PROTECT, related_name='attendance_days')

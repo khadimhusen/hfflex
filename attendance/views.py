@@ -27,7 +27,7 @@ from .models import ROLES, AttendanceDay, PunchLog, ShiftAssignment
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 PAGE_SIZE = 50
 STATUS_SHORT = {'present': 'P', 'half': 'H', 'absent': 'A', 'leave': 'L', 'weekly_off': 'WO', 'holiday': 'HD',
-                'review': '?'}
+                'review': '?', 'working': 'W'}
 ROLE_CHOICES = [('', 'Automatic')] + ROLES
 
 
@@ -131,7 +131,7 @@ def daily(request):
     return render(request, 'attendance/daily.html', {
         'day': day, 'today': today, 'previous': day - timedelta(days=1), 'next_day': day + timedelta(days=1),
         'status': status, 'search': search, 'chips': chips, 'rows': shown, 'total': len(rows),
-        'statuses': AttendanceDay.STATUSES, 'can_mark_absent': day <= today and counts['not_marked'] > 0,
+        'statuses': AttendanceDay.MANUAL_STATUSES, 'can_mark_absent': day <= today and counts['not_marked'] > 0,
         'month': _month_text(day.year, day.month),
     })
 

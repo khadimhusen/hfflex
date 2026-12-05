@@ -507,7 +507,7 @@ def rebuild_range(date_from, date_to, worker=None):
 @transaction.atomic
 def set_day(worker, day, status, user, in_time=None, out_time=None, shift='', remarks=''):
     """A person's decision for one worker's day. It stays until they clear it."""
-    if status not in dict(AttendanceDay.STATUSES):
+    if status not in dict(AttendanceDay.MANUAL_STATUSES):
         raise AttendanceError('Choose a status for the day.')
     if status in NO_TIME_STATUSES:
         in_time = out_time = None
@@ -544,8 +544,44 @@ def workers_for(day):
         | Q(attendance_days__date=day)).distinct().order_by('worker_name')
 
 
+# ---- shifts still running ------------------------------------------------------------
+
+def clock_now():
+    return datetime.now()
+
+
+def shift_end(row):
+    """When the shift of a day row is over: by the shift's own hours, or (when it has none, or the person
+    came in after them) a shift's length after the in punch."""
+    shift = shifts.BY_KEY.get(row.shift)
+    length = timedelta(minutes=shift.minutes) if shift else rules.UNKNOWN_SHIFT_LENGTH
+    if shift:
+        end = datetime.combine(row.date, time(shift.start_hour, shift.start_minute)) + length
+        if end > row.in_time:
+            return end
+    return row.in_time + length
+
+
+def still_on_shift(row, now):
+    """A day made from punches that looks unfinished (Needs Review or Half Day) while its shift, plus the
+    grace for the out punch to arrive, is not over. A day with no in punch, or set by hand, is not."""
+    return (not row.is_manual and row.status in (AttendanceDay.REVIEW, AttendanceDay.HALF)
+            and row.in_time is not None and now < shift_end(row) + rules.SHIFT_END_GRACE)
+
+
+def show_working(rows, now=None):
+    """Show the unfinished days of running shifts as Working. This only changes the rows in hand, never
+    the database: when the shift is over the same row shows what it is."""
+    now = now or clock_now()
+    for row in rows:
+        if still_on_shift(row, now):
+            row.status, row.remarks = AttendanceDay.WORKING, ''
+    return rows
+
+
 def roster(day):
     rows = {r.worker_id: r for r in AttendanceDay.objects.filter(date=day).select_related('worker')}
+    show_working(rows.values())
     return [(worker, rows.get(worker.pk)) for worker in workers_for(day)]
 
 
@@ -670,8 +706,8 @@ def person_month(worker, year, month):
     """One worker's month, every calendar day in order: the day row (or none), whether they were
     employed that day, and the company holiday on it. Plus the same totals the month sheet shows."""
     first, last = month_range(year, month)
-    rows = {r.date: r for r in AttendanceDay.objects.filter(worker=worker, date__gte=first, date__lte=last)
-            .select_related('worker', 'edited_by')}
+    rows = {r.date: r for r in show_working(list(AttendanceDay.objects.filter(
+        worker=worker, date__gte=first, date__lte=last).select_related('worker', 'edited_by')))}
     holidays = {}
     try:
         from holidaylist.models import Holiday
@@ -703,7 +739,8 @@ def month_sheet(year, month):
     """Every worker with a row that month (or on the roster), a status per day, and totals."""
     first, last = month_range(year, month)
     rows = defaultdict(dict)
-    for row in AttendanceDay.objects.filter(date__gte=first, date__lte=last).select_related('worker'):
+    for row in show_working(list(AttendanceDay.objects.filter(date__gte=first, date__lte=last)
+                                 .select_related('worker'))):
         rows[row.worker_id][row.date.day] = row
     workers = {w.pk: w for w in Worker.objects.filter(pk__in=rows)}
     for worker in Worker.objects.filter(is_active=True, date_of_join__lte=last).filter(

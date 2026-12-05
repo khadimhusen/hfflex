@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from employee.models import Worker
 
+from . import services
 from .models import AttendanceDay, PunchLog
 
 
@@ -67,6 +68,10 @@ class AttendanceDaySerializer(serializers.ModelSerializer):
                   'is_manual', 'edited', 'edited_by_name']
         read_only_fields = fields
 
+    def to_representation(self, instance):
+        services.show_working([instance])             # a running shift is not yet "Needs Review"
+        return super().to_representation(instance)
+
     def get_worked_text(self, obj):
         return hours_text(obj.worked_minutes)
 
@@ -85,7 +90,7 @@ class DayWriteSerializer(serializers.Serializer):
     """A person's decision for a worker's day."""
     worker = serializers.PrimaryKeyRelatedField(queryset=Worker.objects.all())
     date = serializers.DateField()
-    status = serializers.ChoiceField(choices=AttendanceDay.STATUSES)
+    status = serializers.ChoiceField(choices=AttendanceDay.MANUAL_STATUSES)
     in_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
     out_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
     shift = serializers.ChoiceField(choices=AttendanceDay.SHIFTS, required=False, allow_blank=True, default='')
