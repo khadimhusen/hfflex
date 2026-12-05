@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from meetings.richtext import rich_html
 from .models import Task, TaskMsg, Notification, RecurringTask
+from .recurring import schedule_errors, tidy_months
 
 
 class RichDescriptionMixin:
@@ -106,3 +107,14 @@ class RecurringTaskSerializer(RichDescriptionMixin, serializers.ModelSerializer)
             'last_created_date', 'advance_days', 'is_active', 'created', 'createdby',
         ]
         read_only_fields = ['last_created_date', 'created', 'createdby']
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        current = lambda name: attrs[name] if name in attrs else getattr(self.instance, name, None)
+        recur_type = current('recur_type') or 'monthly'
+        problems = schedule_errors(recur_type, current('day_of_month'), current('months'), current('interval_days'))
+        if problems:
+            raise serializers.ValidationError(problems)
+        if recur_type == 'monthly' and 'months' in attrs:
+            attrs['months'] = tidy_months(attrs['months'])
+        return attrs

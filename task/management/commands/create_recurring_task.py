@@ -1,83 +1,56 @@
-from django.core.management.base import BaseCommand
-from django.utils import timezone
-from datetime import timedelta, date
-from task.models import RecurringTask, Task, Notification
+from datetime import date, datetime, time
+
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+
+from task.models import Notification, RecurringTask, Task
+from task.recurring import due_dates
 
 
 class Command(BaseCommand):
-    help = 'Create tasks from recurring task templates'
+    help = 'Create tasks from recurring task templates (run once a day; see task/recurring.py)'
 
     def handle(self, *args, **kwargs):
-        today = timezone.now().date()
+        today = date.today()
         recurring = RecurringTask.objects.filter(is_active=True).select_related(
             'task_alloted_to', 'createdby'
-        )
+        ).order_by('id')
 
+        broken = []
         for r in recurring:
-            due_date = self.get_due_date(r, today)
-            if due_date is None:
-                continue
+            try:                                 # one bad record must not stop all the others
+                for due in due_dates(r, today):
+                    with transaction.atomic():
+                        self.create(r, due)
+            except Exception as problem:
+                broken.append(r.id)
+                self.stderr.write(f'Recurring task #{r.id} "{r.taskname}" skipped: {problem}')
 
-            trigger_date = due_date - timedelta(days=r.advance_days)
+        if broken:
+            raise CommandError(f'Recurring task(s) {", ".join(map(str, broken))} could not be processed.')
 
-            if trigger_date != today:
-                continue
-
-            # avoid duplicate — check if task already created for this due date
-            already_exists = Task.objects.filter(
-                taskname=r.taskname,
-                target_date__date=due_date,
-                createdby=r.createdby,
-            ).exists()
-
-            if already_exists:
-                self.stdout.write(f'Skipping duplicate: {r.taskname} for {due_date}')
-                continue
-
-            # create task
+    def create(self, r, due):
+        # avoid duplicate -- check if a task was already created for this due date
+        if Task.objects.filter(taskname=r.taskname, target_date__date=due, createdby=r.createdby).exists():
+            self.stdout.write(f'Skipping duplicate: {r.taskname} for {due}')
+        else:
             task = Task.objects.create(
                 taskname=r.taskname,
                 description=r.description,
                 priority=r.priority,
                 task_alloted_to=r.task_alloted_to,
                 createdby=r.createdby,
-                target_date=timezone.datetime.combine(
-                    due_date, timezone.datetime.min.time()
-                ),
+                target_date=datetime.combine(due, time.min),
             )
-
-            # update last_created_date for interval type
-            if r.recur_type == 'interval':
-                r.last_created_date = today
-                r.save()
-
-            # notify
             if r.task_alloted_to != r.createdby:
                 Notification.objects.create(
                     user=r.task_alloted_to,
                     task=task,
-                    message=f'Recurring task due: "{r.taskname}" — due on {due_date}'
+                    message=f'Recurring task due: "{r.taskname}" \u2014 due on {due}'
                 )
+            self.stdout.write(self.style.SUCCESS(f'Created: {r.taskname} due {due}'))
 
-            self.stdout.write(self.style.SUCCESS(f'Created: {r.taskname} due {due_date}'))
-
-    def get_due_date(self, r, today):
-        if r.recur_type == 'monthly':
-            # check if today's month is in the configured months
-            months = [int(m.strip()) for m in r.months.split(',')]
-            if today.month not in months:
-                return None
-            try:
-                return date(today.year, today.month, r.day_of_month)
-            except ValueError:
-                # day doesn't exist in this month (e.g. 31 in April)
-                return None
-
-        elif r.recur_type == 'interval':
-            if r.last_created_date is None:
-                # never created — treat today as trigger
-                return today + timedelta(days=r.advance_days)
-            next_due = r.last_created_date + timedelta(days=r.interval_days)
-            return next_due
-
-        return None
+        # remember the due date handled: the next interval counts from it, and a task whose
+        # date has since been changed by hand is not created a second time
+        r.last_created_date = due
+        r.save(update_fields=['last_created_date'])

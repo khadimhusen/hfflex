@@ -5,6 +5,7 @@ from django_ckeditor_5.widgets import CKEditor5Widget
 
 from meetings.richtext import rich_html
 from .models import Task, TaskMsg, RecurringTask
+from .recurring import schedule_errors, tidy_months
 
 
 def description_widget():
@@ -46,6 +47,17 @@ class TaskMsgForm(forms.ModelForm):
 
 
 class RecurringTaskForm(forms.ModelForm):
+
+    def clean(self):
+        data = super().clean()
+        problems = schedule_errors(data.get('recur_type'), data.get('day_of_month'), data.get('months'),
+                                   data.get('interval_days'))
+        for field, message in problems.items():
+            if field not in self.errors:
+                self.add_error(field, message)
+        if data.get('recur_type') == 'monthly' and 'months' not in problems:
+            data['months'] = tidy_months(data.get('months'))          # "1,2,3," -> "1,2,3"
+        return data
 
     class Meta:
         model = RecurringTask
