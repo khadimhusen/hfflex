@@ -39,6 +39,7 @@
                         {{ r.day_of_month }}
                         {% else %}
                         Every {{ r.interval_days }} days
+                        {% if r.next_due %}<small class="d-block text-muted">next due {{ r.next_due|date:"d/m/Y" }}</small>{% endif %}
                         {% endif %}
                     </td>
                     <td>{{ r.months|default:"—" }}</td>

@@ -75,6 +75,35 @@ def interval_due_date(last_due, interval_days, today, advance_days):
     return max(due, today)                                # missed altogether: due today, not in the past
 
 
+# ---- choosing the start of an "every N days" task -------------------------------------------------
+# No separate field is stored: the command counts from `last_created_date` (the due date last
+# handled), so a chosen date is recorded as "one period before it" and becomes the next due date.
+
+START_TOO_EARLY = 'Pick tomorrow or a later date. For something due today, add an ordinary task.'
+
+
+def next_due_date(r):
+    """When an 'every N days' task is next due, or None when that is not fixed yet."""
+    if r is None or r.recur_type != 'interval' or not r.last_created_date or not r.interval_days:
+        return None
+    return r.last_created_date + timedelta(days=r.interval_days)
+
+
+def start_date_error(start, shown, today=None):
+    """Why `start` cannot be chosen, or None. `shown` is the next due date the form already had:
+    leaving that as it was is never an error, even if it has slipped into the past."""
+    if start is None or start == shown or start > (today or date.today()):
+        return None
+    return START_TOO_EARLY
+
+
+def apply_start_date(r, start, today=None):
+    """Make `start` the next due date. A date that is not in the future changes nothing (an old
+    date merely left in the form)."""
+    if r.recur_type == 'interval' and r.interval_days and start and start > (today or date.today()):
+        r.last_created_date = start - timedelta(days=r.interval_days)
+
+
 def due_dates(r, today):
     """The due dates for which recurring task `r` should have a task by now and may not yet.
     Raises ValueError when its schedule is unusable."""

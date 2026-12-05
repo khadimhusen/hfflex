@@ -51,7 +51,10 @@
 
                         <!-- Interval fields -->
                         <div id="interval_fields" style="display:none;">
-                            {{ form.interval_days|as_crispy_field }}
+                            <div class="form-row">
+                                <div class="col-md-4">{{ form.interval_days|as_crispy_field }}</div>
+                                <div class="col-md-8">{{ form.start_date|as_crispy_field }}</div>
+                            </div>
                         </div>
 
                         <div class="form-row">

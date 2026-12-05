@@ -293,6 +293,7 @@ def pending_tasks_json(request):
 
 from .models import Task, TaskMsg, Notification, RecurringTask
 from .forms import TaskForm, TaskMsgForm, RecurringTaskForm
+from .recurring import next_due_date
 
 @login_required(login_url='/login/')
 @accessview
@@ -300,6 +301,8 @@ def recurring_task_list(request):
     recurring = RecurringTask.objects.filter(
         createdby=request.user
     ).select_related('task_alloted_to').order_by('day_of_month')
+    for r in recurring:
+        r.next_due = next_due_date(r)
     return render(request, 'task/recurring_list.html', {'recurring': recurring})
 
 @login_required(login_url='/login/')

@@ -10,7 +10,7 @@ from django.test import TestCase
 from task.api_serializers import RecurringTaskSerializer
 from task.forms import RecurringTaskForm
 from task.models import Notification, RecurringTask, Task
-from task.recurring import parse_months
+from task.recurring import next_due_date, parse_months
 
 ALL = '1,2,3,4,5,6,7,8,9,10,11,12'
 D = datetime.date
@@ -146,6 +146,109 @@ class IntervalCommandTests(RecurringBase):
         self.interval(30, advance=2, last_created_date=D(2030, 1, 1))
         on(D(2030, 1, 20))
         self.assertEqual(self.due('RECTEST interval'), [])
+
+
+class StartDateTests(RecurringBase):
+    def data(self, **changes):
+        data = {'taskname': 'RECTEST start', 'description': 'x', 'priority': 'LOW', 'task_alloted_to': self.worker.pk,
+                'recur_type': 'interval', 'interval_days': 7, 'advance_days': 2, 'is_active': True}
+        data.update(changes)
+        return data
+
+    def later(self, days):
+        return datetime.date.today() + datetime.timedelta(days=days)
+
+    def saved(self, **changes):
+        form = RecurringTaskForm(self.data(**changes))
+        self.assertTrue(form.is_valid(), form.errors)
+        r = form.save(commit=False)                              # as the add view does
+        r.createdby = self.boss
+        r.save()
+        return r
+
+    def test_the_chosen_date_is_the_first_due_date_and_the_rest_follow(self):
+        start = self.later(10)
+        r = self.saved(start_date=start.isoformat())
+        self.assertEqual(next_due_date(r), start)
+        day = datetime.date.today()
+        while day <= start + datetime.timedelta(days=14):
+            on(day)
+            day += datetime.timedelta(days=1)
+        self.assertEqual(self.due('RECTEST start'),
+                         [start, start + datetime.timedelta(days=7), start + datetime.timedelta(days=14)])
+
+    def test_nothing_is_made_before_the_advance_days(self):
+        start = self.later(10)
+        self.saved(start_date=start.isoformat())
+        on(start - datetime.timedelta(days=3))
+        self.assertEqual(self.due('RECTEST start'), [])
+        on(start - datetime.timedelta(days=2))
+        self.assertEqual(self.due('RECTEST start'), [start])
+
+    def test_left_empty_it_starts_as_before(self):
+        r = self.saved()
+        self.assertIsNone(r.last_created_date)
+        on(datetime.date.today())
+        self.assertEqual(self.due('RECTEST start'), [self.later(2)])
+
+    def test_today_or_earlier_is_refused(self):
+        for bad in (self.later(0), self.later(-3)):
+            form = RecurringTaskForm(self.data(start_date=bad.isoformat()))
+            self.assertFalse(form.is_valid())
+            self.assertIn('start_date', form.errors)
+
+    def test_editing_shows_the_next_due_date_and_can_move_it(self):
+        r = self.saved(start_date=self.later(10).isoformat())
+        self.assertEqual(RecurringTaskForm(instance=r).initial['start_date'], self.later(10))
+        form = RecurringTaskForm(self.data(start_date=self.later(20).isoformat()), instance=r)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(next_due_date(form.save()), self.later(20))
+
+    def test_changing_the_period_keeps_the_date_shown(self):
+        r = self.saved(start_date=self.later(10).isoformat())
+        form = RecurringTaskForm(self.data(interval_days=30, start_date=self.later(10).isoformat()), instance=r)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(next_due_date(form.save()), self.later(10))
+
+    def test_an_old_date_left_in_the_form_does_not_block_saving_or_rewind(self):
+        r = self.interval(7, name='RECTEST old', last_created_date=self.later(-30))
+        shown = next_due_date(r)
+        form = RecurringTaskForm(self.data(taskname='RECTEST old', start_date=shown.isoformat()), instance=r)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().last_created_date, self.later(-30))
+
+    def test_switching_to_monthly_forgets_the_interval_start(self):
+        r = self.saved(start_date=self.later(60).isoformat())
+        form = RecurringTaskForm(self.data(recur_type='monthly', day_of_month=6, months=ALL), instance=r)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertIsNone(form.save().last_created_date)
+
+    def test_the_old_pages_offer_it_and_show_the_next_date(self):
+        self.client.force_login(self.boss)
+        html = self.client.get('/task/recurring/add/').content.decode()
+        self.assertIn('name="start_date"', html)
+        self.assertIn('type="date"', html)
+        start = self.later(10)
+        response = self.client.post('/task/recurring/add/', dict(self.data(start_date=start.isoformat()), is_active='on'))
+        self.assertEqual(response.status_code, 302)
+        r = RecurringTask.objects.get(taskname='RECTEST start')
+        self.assertIn(f'next due {start:%d/%m/%Y}', self.client.get('/task/recurring/').content.decode())
+        self.assertIn(f'value="{start.isoformat()}"', self.client.get(f'/task/recurring/edit/{r.pk}/').content.decode())
+
+    def test_the_api_takes_it_and_gives_the_next_date_back(self):
+        start = self.later(10)
+        serializer = RecurringTaskSerializer(data=self.data(start_date=start.isoformat()))
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        r = serializer.save(createdby=self.boss)
+        shown = RecurringTaskSerializer(r).data
+        self.assertEqual(shown['next_due_date'], start.isoformat())
+        self.assertNotIn('start_date', shown)
+        move = RecurringTaskSerializer(r, data={'start_date': self.later(25).isoformat()}, partial=True)
+        self.assertTrue(move.is_valid(), move.errors)
+        self.assertEqual(next_due_date(move.save()), self.later(25))
+        bad = RecurringTaskSerializer(r, data={'start_date': self.later(0).isoformat()}, partial=True)
+        self.assertFalse(bad.is_valid())
+        self.assertIn('start_date', bad.errors)
 
 
 class ScheduleFormTests(RecurringBase):

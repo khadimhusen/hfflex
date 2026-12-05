@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from meetings.richtext import rich_html
 from .models import Task, TaskMsg, Notification, RecurringTask
-from .recurring import schedule_errors, tidy_months
+from .recurring import apply_start_date, next_due_date, schedule_errors, start_date_error, tidy_months
 
 
 class RichDescriptionMixin:
@@ -98,6 +98,31 @@ class RecurringTaskSerializer(RichDescriptionMixin, serializers.ModelSerializer)
         source='task_alloted_to.get_full_name', read_only=True, default=None
     )
 
+    # "Every N days" only: send start_date to set the first (or next) due date; read next_due_date
+    start_date = serializers.DateField(write_only=True, required=False, allow_null=True)
+    next_due_date = serializers.SerializerMethodField()
+
+    def get_next_due_date(self, obj):
+        when = next_due_date(obj)
+        return when.isoformat() if when else None
+
+    def create(self, validated_data):
+        start = validated_data.pop('start_date', None)
+        r = super().create(validated_data)
+        apply_start_date(r, start)
+        r.save()
+        return r
+
+    def update(self, instance, validated_data):
+        start = validated_data.pop('start_date', None)
+        was_type = instance.recur_type
+        r = super().update(instance, validated_data)
+        if was_type != r.recur_type:
+            r.last_created_date = None                      # a different kind of schedule starts afresh
+        apply_start_date(r, start)
+        r.save()
+        return r
+
     class Meta:
         model = RecurringTask
         fields = [
@@ -105,6 +130,7 @@ class RecurringTaskSerializer(RichDescriptionMixin, serializers.ModelSerializer)
             'task_alloted_to', 'task_alloted_to_name',
             'recur_type', 'day_of_month', 'months', 'interval_days',
             'last_created_date', 'advance_days', 'is_active', 'created', 'createdby',
+            'start_date', 'next_due_date',
         ]
         read_only_fields = ['last_created_date', 'created', 'createdby']
 
@@ -113,6 +139,10 @@ class RecurringTaskSerializer(RichDescriptionMixin, serializers.ModelSerializer)
         current = lambda name: attrs[name] if name in attrs else getattr(self.instance, name, None)
         recur_type = current('recur_type') or 'monthly'
         problems = schedule_errors(recur_type, current('day_of_month'), current('months'), current('interval_days'))
+        if recur_type == 'interval':
+            problem = start_date_error(attrs.get('start_date'), next_due_date(self.instance))
+            if problem:
+                problems['start_date'] = problem
         if problems:
             raise serializers.ValidationError(problems)
         if recur_type == 'monthly' and 'months' in attrs:
