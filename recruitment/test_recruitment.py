@@ -64,6 +64,105 @@ class Base(TestCase):
         return [{'criterion': c['id'], 'rating': v} for c, v in zip(opening['criteria'], values)]
 
 
+class CloneOpeningTests(Base):
+    def test_clone_copies_the_details_and_scorecard_but_not_candidates(self):
+        opening = self.make_opening(
+            title='Production Manager', department='Production', positions=2, location='Rajkot',
+            experience_min=8, experience_max=15, salary_min=80000, salary_max=120000,
+            description='Run the plant', requirements='Flexo, lamination', status='open',
+            target_date='2026-12-31',
+            criteria=[{'name': 'Process knowledge', 'description': 'Ask about bond strength', 'weight': 5},
+                      {'name': 'Planning', 'weight': 3}])
+        self.make_candidate(opening)
+        response = self.api.post(f'{OPENINGS}{opening["id"]}/clone/', {'number': opening['number']}, format='json')
+        self.assertEqual(response.status_code, 201, response.content)
+        copy = response.json()
+        self.assertNotEqual(copy['id'], opening['id'])
+        self.assertNotEqual(copy['number'], opening['number'])
+        self.assertEqual(copy['title'], 'Production Manager (copy)')
+        self.assertEqual(copy['status'], 'draft')
+        self.assertIsNone(copy['target_date'])
+        self.assertEqual(copy['candidate_count'], 0)
+        for field in ('department', 'positions', 'location', 'experience_min', 'experience_max',
+                      'salary_min', 'salary_max', 'description', 'requirements'):
+            self.assertEqual(copy[field], opening[field], field)
+        self.assertEqual([(c['name'], c['description'], c['weight']) for c in copy['criteria']],
+                         [('Process knowledge', 'Ask about bond strength', 5), ('Planning', '', 3)])
+        # the scorecards are separate rows: changing the copy leaves the original alone
+        self.assertEqual(len(self.api.get(f'{OPENINGS}{opening["id"]}/').json()['criteria']), 2)
+        self.assertEqual(self.api.get(f'{OPENINGS}{opening["id"]}/').json()['candidate_count'], 1)
+
+    def test_cloning_a_copy_does_not_stack_copy_suffixes(self):
+        opening = self.make_opening(title='Quality Head')
+        first = self.api.post(f'{OPENINGS}{opening["id"]}/clone/', {'number': opening['number']}, format='json').json()
+        second = self.api.post(f'{OPENINGS}{first["id"]}/clone/', {'number': first['number']}, format='json').json()
+        self.assertEqual(second['title'], 'Quality Head (copy)')
+
+    def test_clone_needs_the_requirement_number_typed_in(self):
+        opening = self.make_opening()
+        url = f'{OPENINGS}{opening["id"]}/clone/'
+        self.assertEqual(self.api.post(url).status_code, 400)
+        self.assertEqual(self.api.post(url, {'number': ''}, format='json').status_code, 400)
+        self.assertEqual(self.api.post(url, {'number': 'REQ-2026-999'}, format='json').status_code, 400)
+        self.assertEqual(JobOpening.objects.count(), 1)                      # nothing was cloned
+        lower = self.api.post(url, {'number': f' {opening["number"].lower()} '}, format='json')
+        self.assertEqual(lower.status_code, 201, lower.content)              # case and spaces do not matter
+        self.assertEqual(JobOpening.objects.count(), 2)
+
+    def test_clone_is_hr_only(self):
+        opening = self.make_opening()
+        self.as_user(self.stranger)
+        self.assertEqual(self.api.post(
+            f'{OPENINGS}{opening["id"]}/clone/', {'number': opening['number']}, format='json').status_code, 404)
+
+
+class FilledByTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.opening = self.make_opening(positions=2)
+        self.ramesh = self.make_candidate(self.opening, name='Ramesh Patel', mobile='9825011111')
+        self.sunil = self.make_candidate(self.opening, name='Sunil Shah', mobile='9825022222')
+        self.url = f'{OPENINGS}{self.opening["id"]}/'
+
+    def test_pick_several_candidates_as_the_ones_who_filled_it(self):
+        response = self.api.patch(self.url, {'filled_by_ids': [self.sunil['id'], self.ramesh['id']]}, format='json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual([c['name'] for c in response.json()['filled_by']], ['Ramesh Patel', 'Sunil Shah'])
+        again = self.api.patch(self.url, {'filled_by_ids': [self.ramesh['id']]}, format='json').json()
+        self.assertEqual([c['id'] for c in again['filled_by']], [self.ramesh['id']])         # replaces the set
+        cleared = self.api.patch(self.url, {'filled_by_ids': []}, format='json').json()
+        self.assertEqual(cleared['filled_by'], [])
+
+    def test_only_candidates_of_this_requirement_can_be_picked(self):
+        other = self.make_opening(title='Quality Head')
+        stranger = self.make_candidate(other, name='Other Person', mobile='9825033333')
+        response = self.api.patch(self.url, {'filled_by_ids': [stranger['id']]}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.api.get(self.url).json()['filled_by'], [])
+
+    def test_a_new_requirement_has_nobody_to_pick_yet(self):
+        response = self.api.post(OPENINGS, {'title': 'New role', 'filled_by_ids': [self.ramesh['id']]}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.api.post(OPENINGS, {'title': 'New role'}, format='json').json()['filled_by'], [])
+
+    def test_a_candidate_who_joins_is_added_automatically(self):
+        for stage, extra in (('selected', {}), ('joined', {'joining_date': '2026-12-20'})):
+            self.api.post(f'{CANDIDATES}{self.ramesh["id"]}/move/', dict(stage=stage, **extra), format='json')
+        self.assertEqual([c['name'] for c in self.api.get(self.url).json()['filled_by']], ['Ramesh Patel'])
+
+    def test_moving_a_candidate_to_another_requirement_takes_them_off(self):
+        self.api.patch(self.url, {'filled_by_ids': [self.ramesh['id']]}, format='json')
+        other = self.make_opening(title='Quality Head')
+        response = self.api.patch(f'{CANDIDATES}{self.ramesh["id"]}/', {'opening': other['id']}, format='multipart')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.api.get(self.url).json()['filled_by'], [])
+
+    def test_clone_does_not_copy_who_filled_it(self):
+        self.api.patch(self.url, {'filled_by_ids': [self.ramesh['id']]}, format='json')
+        copy = self.api.post(f'{self.url}clone/', {'number': self.opening['number']}, format='json').json()
+        self.assertEqual(copy['filled_by'], [])
+
+
 class OpeningTests(Base):
     def test_number_is_allocated_per_year(self):
         first = self.make_opening(opened_date='2031-02-01')
@@ -506,8 +605,9 @@ class HrDepartmentTests(Base):
         from holidaylist.permissions import can_edit_holidays
 
         class Req:
-            def __init__(self, user):
+            def __init__(self, user, method='POST'):
                 self.user = user
+                self.method = method
 
         self.assertTrue(IsAttendanceUser().has_permission(Req(self.hr_member), None))
         self.assertTrue(can_edit_holidays(self.hr_member))

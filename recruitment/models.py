@@ -72,6 +72,8 @@ class JobOpening(models.Model):
     closed_date = models.DateField(null=True, blank=True)
     hiring_manager = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
                                        related_name='openings_managed')
+    # The candidates who filled this requirement (one or more: it can have several vacancies).
+    filled_by = models.ManyToManyField('Candidate', blank=True, related_name='filled_openings')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='openings_created')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -2,7 +2,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from .models import FeedbackRating, InterviewLog, StageLog
+from .models import FeedbackRating, InterviewLog, JobOpening, OpeningCriterion, StageLog
 
 # Ready-made scorecards HR can load into a new opening and then edit.
 CRITERIA_TEMPLATES = {
@@ -75,6 +75,8 @@ def move_stage(candidate, to_stage, user, note='', rejection_reason='', joining_
     candidate.stage = to_stage
     candidate.rejection_reason = rejection_reason.strip() if to_stage == 'rejected' else ''
     candidate.save()
+    if to_stage == 'joined':
+        candidate.opening.filled_by.add(candidate)
     StageLog.objects.create(candidate=candidate, from_stage=from_stage, to_stage=to_stage,
                             note=note.strip(), changed_by=user)
     return candidate
@@ -89,6 +91,25 @@ def on_interview_scheduled(candidate, user):
     """Scheduling an interview moves a fresh candidate into the Interview stage."""
     if candidate.stage in ('applied', 'shortlisted'):
         move_stage(candidate, 'interview', user, note='Interview scheduled')
+
+
+@transaction.atomic
+def clone_opening(opening, user):
+    """A new draft requirement with the same details and scorecard, for hiring the same role
+    again. Candidates, dates, status and the number are not copied."""
+    title = opening.title
+    if not title.endswith('(copy)'):
+        title = f'{title[:190]} (copy)'
+    copy = JobOpening.objects.create(
+        title=title, department=opening.department, positions=opening.positions, location=opening.location,
+        experience_min=opening.experience_min, experience_max=opening.experience_max,
+        salary_min=opening.salary_min, salary_max=opening.salary_max, description=opening.description,
+        requirements=opening.requirements, hiring_manager=opening.hiring_manager, status='draft',
+        created_by=user)
+    OpeningCriterion.objects.bulk_create([
+        OpeningCriterion(opening=copy, name=c.name, description=c.description, weight=c.weight, order=c.order)
+        for c in opening.criteria.all()])
+    return copy
 
 
 def _guard_open_interview(interview, what):

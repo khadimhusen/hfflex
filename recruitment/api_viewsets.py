@@ -40,7 +40,7 @@ class JobOpeningViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return JobOpening.objects.select_related('hiring_manager', 'created_by').prefetch_related(
-            'criteria').annotate(
+            'criteria', 'filled_by').annotate(
             candidate_count=Count('candidates', distinct=True),
             active_count=Count('candidates', filter=Q(candidates__stage__in=ACTIVE_STAGES), distinct=True),
             joined_count=Count('candidates', filter=Q(candidates__stage='joined'), distinct=True),
@@ -50,6 +50,17 @@ class JobOpeningViewSet(viewsets.ModelViewSet):
         if instance.candidates.exists():
             raise ValidationError('This opening has candidates. Close it instead of deleting it.')
         instance.delete()
+
+    @action(detail=True, methods=['post'])
+    def clone(self, request, pk=None):
+        """A draft copy of this requirement (details and scorecard, no candidates): {number}.
+        The caller must type the number of the requirement being cloned, so a stray click cannot clone it."""
+        opening = self.get_object()
+        typed = str(request.data.get('number') or '').strip().upper()
+        if typed != opening.number.upper():
+            raise ValidationError({'number': f'Type the requirement number ({opening.number}) to confirm.'})
+        copy = services.clone_opening(opening, request.user)
+        return Response(self.get_serializer(self.get_queryset().get(pk=copy.pk)).data, status=201)
 
     @action(detail=False, methods=['get'], url_path='criteria-templates')
     def criteria_templates(self, request):
