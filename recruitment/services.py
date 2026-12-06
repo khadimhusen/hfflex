@@ -58,8 +58,9 @@ def move_stage(candidate, to_stage, user, note='', rejection_reason='', joining_
     from_stage = candidate.stage
     if to_stage == from_stage:
         raise ValidationError({'stage': 'The candidate is already in this stage.'})
-    if from_stage == 'joined':
-        raise ValidationError({'stage': 'A candidate who has joined cannot be moved.'})
+    if from_stage == 'joined' and not note.strip():
+        # Joining can be undone (it may have been marked by mistake), but the reason is kept in the history.
+        raise ValidationError({'note': 'Say why the joining is being reverted.'})
     if to_stage == 'rejected' and not rejection_reason.strip():
         raise ValidationError({'rejection_reason': 'Say why the candidate is being rejected.'})
     if to_stage == 'joined':
@@ -77,6 +78,8 @@ def move_stage(candidate, to_stage, user, note='', rejection_reason='', joining_
     candidate.save()
     if to_stage == 'joined':
         candidate.opening.filled_by.add(candidate)
+    elif from_stage == 'joined':
+        candidate.opening.filled_by.remove(candidate)
     StageLog.objects.create(candidate=candidate, from_stage=from_stage, to_stage=to_stage,
                             note=note.strip(), changed_by=user)
     return candidate

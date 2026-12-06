@@ -253,7 +253,7 @@ class CandidateTests(Base):
         response = self.api.post(url, {'stage': 'shortlisted'}, format='json')
         self.assertEqual(response.json()['rejection_reason'], '')
 
-    def test_joined_needs_a_selected_candidate_and_a_date_and_is_final(self):
+    def test_joined_needs_a_selected_candidate_and_a_date(self):
         candidate = self.make_candidate(self.make_opening())
         url = f'{CANDIDATES}{candidate["id"]}/move/'
         self.assertEqual(self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'},
@@ -262,8 +262,42 @@ class CandidateTests(Base):
         self.assertEqual(self.api.post(url, {'stage': 'joined'}, format='json').status_code, 400)  # no date
         self.assertEqual(self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'},
                                        format='json').status_code, 200)
-        self.assertEqual(self.api.post(url, {'stage': 'rejected', 'rejection_reason': 'x'},
-                                       format='json').status_code, 400)
+
+    def test_joining_marked_by_mistake_can_be_reverted_with_a_reason(self):
+        opening = self.make_opening()
+        candidate = self.make_candidate(opening)
+        url = f'{CANDIDATES}{candidate["id"]}/move/'
+        self.api.post(url, {'stage': 'selected'}, format='json')
+        self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'}, format='json')
+        opening_url = f'{OPENINGS}{opening["id"]}/'
+        self.assertEqual(self.api.get(opening_url).json()['joined_count'], 1)
+        self.assertEqual(len(self.api.get(opening_url).json()['filled_by']), 1)
+
+        self.assertEqual(self.api.post(url, {'stage': 'offered'}, format='json').status_code, 400)   # no reason
+        self.assertEqual(self.api.post(url, {'stage': 'offered', 'note': '  '}, format='json').status_code, 400)
+        response = self.api.post(url, {'stage': 'offered', 'note': 'Marked joined by mistake'}, format='json')
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body['stage'], 'offered')
+        self.assertEqual(body['stage_logs'][-1]['note'], 'Marked joined by mistake')       # kept in the history
+        self.assertEqual(body['stage_logs'][-1]['from_stage'], 'joined')
+        opening_now = self.api.get(opening_url).json()
+        self.assertEqual(opening_now['joined_count'], 0)                                   # vacancy is open again
+        self.assertEqual(opening_now['filled_by'], [])                                     # and not filled by them
+
+        again = self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-16'}, format='json')
+        self.assertEqual(again.status_code, 200, again.content)                            # can join again properly
+
+    def test_a_reverted_joiner_can_also_be_rejected(self):
+        candidate = self.make_candidate(self.make_opening())
+        url = f'{CANDIDATES}{candidate["id"]}/move/'
+        self.api.post(url, {'stage': 'selected'}, format='json')
+        self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'}, format='json')
+        self.assertEqual(self.api.post(url, {'stage': 'rejected', 'note': 'Never turned up'},
+                                       format='json').status_code, 400)                    # rejection needs its own reason
+        response = self.api.post(url, {'stage': 'rejected', 'rejection_reason': 'No show', 'note': 'Never turned up'},
+                                 format='json')
+        self.assertEqual(response.status_code, 200, response.content)
 
     def test_offer_sets_the_offer_date(self):
         candidate = self.make_candidate(self.make_opening())
