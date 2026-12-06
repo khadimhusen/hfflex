@@ -117,50 +117,128 @@ class CloneOpeningTests(Base):
 
 
 class FilledByTests(Base):
+    """"Filled by" on the requirement is the record of who joined; the candidate's Joined stage follows it."""
+
     def setUp(self):
         super().setUp()
         self.opening = self.make_opening(positions=2)
         self.ramesh = self.make_candidate(self.opening, name='Ramesh Patel', mobile='9825011111')
         self.sunil = self.make_candidate(self.opening, name='Sunil Shah', mobile='9825022222')
         self.url = f'{OPENINGS}{self.opening["id"]}/'
+        self.fill_url = f'{self.url}fill/'
+        self.unfill_url = f'{self.url}unfill/'
 
-    def test_pick_several_candidates_as_the_ones_who_filled_it(self):
-        response = self.api.patch(self.url, {'filled_by_ids': [self.sunil['id'], self.ramesh['id']]}, format='json')
+    def stage_of(self, candidate):
+        return Candidate.objects.get(pk=candidate['id']).stage
+
+    def select(self, candidate):
+        self.api.post(f'{CANDIDATES}{candidate["id"]}/move/', {'stage': 'selected'}, format='json')
+
+    def test_adding_to_filled_by_makes_the_candidate_joined(self):
+        self.select(self.ramesh)
+        response = self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'},
+                                 format='json')
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual([c['name'] for c in response.json()['filled_by']], ['Ramesh Patel', 'Sunil Shah'])
-        again = self.api.patch(self.url, {'filled_by_ids': [self.ramesh['id']]}, format='json').json()
-        self.assertEqual([c['id'] for c in again['filled_by']], [self.ramesh['id']])         # replaces the set
-        cleared = self.api.patch(self.url, {'filled_by_ids': []}, format='json').json()
-        self.assertEqual(cleared['filled_by'], [])
+        body = response.json()
+        self.assertEqual([c['name'] for c in body['filled_by']], ['Ramesh Patel'])
+        self.assertEqual(body['filled_by'][0]['joining_date'], '2026-12-20')
+        self.assertEqual(body['joined_count'], 1)
+        self.assertEqual(self.stage_of(self.ramesh), 'joined')
+        logs = self.api.get(f'{CANDIDATES}{self.ramesh["id"]}/').json()['stage_logs']
+        self.assertEqual((logs[-1]['from_stage'], logs[-1]['to_stage']), ('selected', 'joined'))
 
-    def test_only_candidates_of_this_requirement_can_be_picked(self):
+    def test_several_candidates_can_fill_one_requirement(self):
+        for c in (self.ramesh, self.sunil):
+            self.select(c)
+            self.assertEqual(self.api.post(self.fill_url, {'candidate': c['id'], 'joining_date': '2026-12-20'},
+                                           format='json').status_code, 200)
+        self.assertEqual(self.api.get(self.url).json()['joined_count'], 2)
+
+    def test_filling_needs_a_selected_or_offered_candidate_and_a_date(self):
+        self.assertEqual(self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'},
+                                       format='json').status_code, 400)        # still applied
+        self.select(self.ramesh)
+        self.assertEqual(self.api.post(self.fill_url, {'candidate': self.ramesh['id']}, format='json').status_code, 400)
+        self.assertEqual(self.stage_of(self.ramesh), 'selected')
+        self.assertEqual(self.api.get(self.url).json()['filled_by'], [])
+        # twice is refused
+        self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'}, format='json')
+        again = self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-21'},
+                              format='json')
+        self.assertEqual(again.status_code, 400)
+
+    def test_only_candidates_of_this_requirement_can_fill_it(self):
         other = self.make_opening(title='Quality Head')
         stranger = self.make_candidate(other, name='Other Person', mobile='9825033333')
-        response = self.api.patch(self.url, {'filled_by_ids': [stranger['id']]}, format='json')
+        self.select(stranger)
+        response = self.api.post(self.fill_url, {'candidate': stranger['id'], 'joining_date': '2026-12-20'},
+                                 format='json')
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.api.get(self.url).json()['filled_by'], [])
 
-    def test_a_new_requirement_has_nobody_to_pick_yet(self):
-        response = self.api.post(OPENINGS, {'title': 'New role', 'filled_by_ids': [self.ramesh['id']]}, format='json')
+    def test_removing_needs_a_reason_and_sends_the_candidate_back_to_offered(self):
+        self.select(self.ramesh)
+        self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'}, format='json')
+        self.assertEqual(self.api.post(self.unfill_url, {'candidate': self.ramesh['id']}, format='json').status_code, 400)
+        self.assertEqual(self.api.post(self.unfill_url, {'candidate': self.ramesh['id'], 'note': '  '},
+                                       format='json').status_code, 400)
+        self.assertEqual(self.stage_of(self.ramesh), 'joined')                    # nothing happened yet
+        response = self.api.post(self.unfill_url, {'candidate': self.ramesh['id'], 'note': 'Added by mistake'},
+                                 format='json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['filled_by'], [])
+        self.assertEqual(response.json()['joined_count'], 0)                      # the vacancy is open again
+        self.assertEqual(self.stage_of(self.ramesh), 'offered')
+        logs = self.api.get(f'{CANDIDATES}{self.ramesh["id"]}/').json()['stage_logs']
+        self.assertEqual((logs[-1]['from_stage'], logs[-1]['to_stage'], logs[-1]['note']),
+                         ('joined', 'offered', 'Added by mistake'))               # kept in the history
+        # and they can be added again properly
+        again = self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-22'},
+                              format='json')
+        self.assertEqual(again.status_code, 200, again.content)
+
+    def test_someone_who_is_not_in_filled_by_cannot_be_removed(self):
+        response = self.api.post(self.unfill_url, {'candidate': self.sunil['id'], 'note': 'x'}, format='json')
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.api.post(OPENINGS, {'title': 'New role'}, format='json').json()['filled_by'], [])
 
-    def test_a_candidate_who_joins_is_added_automatically(self):
-        for stage, extra in (('selected', {}), ('joined', {'joining_date': '2026-12-20'})):
-            self.api.post(f'{CANDIDATES}{self.ramesh["id"]}/move/', dict(stage=stage, **extra), format='json')
-        self.assertEqual([c['name'] for c in self.api.get(self.url).json()['filled_by']], ['Ramesh Patel'])
+    def test_joining_cannot_be_done_or_undone_with_a_plain_stage_move(self):
+        self.select(self.ramesh)
+        url = f'{CANDIDATES}{self.ramesh["id"]}/move/'
+        self.assertEqual(self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-20'},
+                                       format='json').status_code, 400)
+        self.assertEqual(self.stage_of(self.ramesh), 'selected')
+        self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'}, format='json')
+        for stage, extra in (('offered', {'note': 'oops'}), ('rejected', {'rejection_reason': 'No show'})):
+            self.assertEqual(self.api.post(url, dict(stage=stage, **extra), format='json').status_code, 400)
+        self.assertEqual(self.stage_of(self.ramesh), 'joined')                    # only the requirement can undo it
 
-    def test_moving_a_candidate_to_another_requirement_takes_them_off(self):
-        self.api.patch(self.url, {'filled_by_ids': [self.ramesh['id']]}, format='json')
+    def test_a_joined_candidate_cannot_be_moved_to_another_requirement(self):
+        self.select(self.ramesh)
+        self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'}, format='json')
         other = self.make_opening(title='Quality Head')
         response = self.api.patch(f'{CANDIDATES}{self.ramesh["id"]}/', {'opening': other['id']}, format='multipart')
-        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual([c['name'] for c in self.api.get(self.url).json()['filled_by']], ['Ramesh Patel'])
+
+    def test_filled_by_cannot_be_edited_through_the_requirement_form(self):
+        self.select(self.ramesh)
+        self.api.patch(self.url, {'filled_by_ids': [self.ramesh['id']], 'filled_by': [self.ramesh['id']]},
+                       format='json')
         self.assertEqual(self.api.get(self.url).json()['filled_by'], [])
 
     def test_clone_does_not_copy_who_filled_it(self):
-        self.api.patch(self.url, {'filled_by_ids': [self.ramesh['id']]}, format='json')
+        self.select(self.ramesh)
+        self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'}, format='json')
         copy = self.api.post(f'{self.url}clone/', {'number': self.opening['number']}, format='json').json()
         self.assertEqual(copy['filled_by'], [])
+
+    def test_fill_and_unfill_are_hr_only(self):
+        self.select(self.ramesh)
+        self.as_user(self.stranger)
+        self.assertEqual(self.api.post(self.fill_url, {'candidate': self.ramesh['id'], 'joining_date': '2026-12-20'},
+                                       format='json').status_code, 404)
+        self.assertEqual(self.api.post(self.unfill_url, {'candidate': self.ramesh['id'], 'note': 'x'},
+                                       format='json').status_code, 404)
 
 
 class OpeningTests(Base):
@@ -252,52 +330,6 @@ class CandidateTests(Base):
         self.api.post(url, {'stage': 'rejected', 'rejection_reason': 'Salary'}, format='json')
         response = self.api.post(url, {'stage': 'shortlisted'}, format='json')
         self.assertEqual(response.json()['rejection_reason'], '')
-
-    def test_joined_needs_a_selected_candidate_and_a_date(self):
-        candidate = self.make_candidate(self.make_opening())
-        url = f'{CANDIDATES}{candidate["id"]}/move/'
-        self.assertEqual(self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'},
-                                       format='json').status_code, 400)          # still applied
-        self.api.post(url, {'stage': 'selected'}, format='json')
-        self.assertEqual(self.api.post(url, {'stage': 'joined'}, format='json').status_code, 400)  # no date
-        self.assertEqual(self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'},
-                                       format='json').status_code, 200)
-
-    def test_joining_marked_by_mistake_can_be_reverted_with_a_reason(self):
-        opening = self.make_opening()
-        candidate = self.make_candidate(opening)
-        url = f'{CANDIDATES}{candidate["id"]}/move/'
-        self.api.post(url, {'stage': 'selected'}, format='json')
-        self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'}, format='json')
-        opening_url = f'{OPENINGS}{opening["id"]}/'
-        self.assertEqual(self.api.get(opening_url).json()['joined_count'], 1)
-        self.assertEqual(len(self.api.get(opening_url).json()['filled_by']), 1)
-
-        self.assertEqual(self.api.post(url, {'stage': 'offered'}, format='json').status_code, 400)   # no reason
-        self.assertEqual(self.api.post(url, {'stage': 'offered', 'note': '  '}, format='json').status_code, 400)
-        response = self.api.post(url, {'stage': 'offered', 'note': 'Marked joined by mistake'}, format='json')
-        self.assertEqual(response.status_code, 200, response.content)
-        body = response.json()
-        self.assertEqual(body['stage'], 'offered')
-        self.assertEqual(body['stage_logs'][-1]['note'], 'Marked joined by mistake')       # kept in the history
-        self.assertEqual(body['stage_logs'][-1]['from_stage'], 'joined')
-        opening_now = self.api.get(opening_url).json()
-        self.assertEqual(opening_now['joined_count'], 0)                                   # vacancy is open again
-        self.assertEqual(opening_now['filled_by'], [])                                     # and not filled by them
-
-        again = self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-16'}, format='json')
-        self.assertEqual(again.status_code, 200, again.content)                            # can join again properly
-
-    def test_a_reverted_joiner_can_also_be_rejected(self):
-        candidate = self.make_candidate(self.make_opening())
-        url = f'{CANDIDATES}{candidate["id"]}/move/'
-        self.api.post(url, {'stage': 'selected'}, format='json')
-        self.api.post(url, {'stage': 'joined', 'joining_date': '2026-12-15'}, format='json')
-        self.assertEqual(self.api.post(url, {'stage': 'rejected', 'note': 'Never turned up'},
-                                       format='json').status_code, 400)                    # rejection needs its own reason
-        response = self.api.post(url, {'stage': 'rejected', 'rejection_reason': 'No show', 'note': 'Never turned up'},
-                                 format='json')
-        self.assertEqual(response.status_code, 200, response.content)
 
     def test_offer_sets_the_offer_date(self):
         candidate = self.make_candidate(self.make_opening())

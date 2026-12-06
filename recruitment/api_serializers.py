@@ -41,7 +41,6 @@ class JobOpeningSerializer(serializers.ModelSerializer):
     active_count = serializers.IntegerField(read_only=True)
     joined_count = serializers.IntegerField(read_only=True)
     filled_by = serializers.SerializerMethodField()
-    filled_by_ids = serializers.ListField(child=serializers.IntegerField(), write_only=True, required=False)
 
     class Meta:
         model = JobOpening
@@ -49,12 +48,12 @@ class JobOpeningSerializer(serializers.ModelSerializer):
             'id', 'number', 'title', 'department', 'positions', 'location', 'experience_min', 'experience_max',
             'salary_min', 'salary_max', 'description', 'requirements', 'status', 'opened_date', 'target_date',
             'closed_date', 'hiring_manager', 'hiring_manager_name', 'created_by_name', 'criteria',
-            'candidate_count', 'active_count', 'joined_count', 'filled_by', 'filled_by_ids',
+            'candidate_count', 'active_count', 'joined_count', 'filled_by',
         ]
         read_only_fields = ['number', 'closed_date']
 
     def get_filled_by(self, obj):
-        return [{'id': c.id, 'name': c.name, 'stage': c.stage}
+        return [{'id': c.id, 'name': c.name, 'stage': c.stage, 'joining_date': c.joining_date}
                 for c in sorted(obj.filled_by.all(), key=lambda c: c.name.lower())]
 
     def get_hiring_manager_name(self, obj):
@@ -73,15 +72,6 @@ class JobOpeningSerializer(serializers.ModelSerializer):
         opened, target = pick('opened_date'), pick('target_date')
         if opened and target and target < opened:
             raise serializers.ValidationError({'target_date': 'The target date is before the opening date.'})
-        ids = attrs.get('filled_by_ids')
-        if ids:
-            ids = set(ids)
-            if self.instance is None:
-                raise serializers.ValidationError({'filled_by_ids': 'Add the candidates first, then pick who filled it.'})
-            found = set(self.instance.candidates.filter(pk__in=ids).values_list('pk', flat=True))
-            if found != ids:
-                raise serializers.ValidationError(
-                    {'filled_by_ids': 'Pick only candidates who were added to this requirement.'})
         return attrs
 
     def _save_criteria(self, opening, rows):
@@ -108,7 +98,6 @@ class JobOpeningSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         rows = validated_data.pop('criteria', [])
-        validated_data.pop('filled_by_ids', None)
         opening = JobOpening.objects.create(created_by=self.context['request'].user, **validated_data)
         self._save_criteria(opening, rows)
         return opening
@@ -116,14 +105,11 @@ class JobOpeningSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         rows = validated_data.pop('criteria', None)
-        filled_by_ids = validated_data.pop('filled_by_ids', None)
         for key, value in validated_data.items():
             setattr(instance, key, value)
         instance.save()
         if rows is not None:
             self._save_criteria(instance, rows)
-        if filled_by_ids is not None:
-            instance.filled_by.set(filled_by_ids)
         return instance
 
 
@@ -214,6 +200,10 @@ class CandidateSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {'mobile': f'{other.name} is already on this opening with this mobile number.'})
         if self.instance and 'opening' in attrs and attrs['opening'].pk != self.instance.opening_id \
+                and self.instance.stage == 'joined':
+            raise serializers.ValidationError(
+                {'opening': 'This candidate has joined. Remove them from "Filled by" on the requirement first.'})
+        if self.instance and 'opening' in attrs and attrs['opening'].pk != self.instance.opening_id \
                 and self.instance.interviews.exists():
             raise serializers.ValidationError(
                 {'opening': 'This candidate has interviews scored on the old opening; it cannot be changed.'})
@@ -231,11 +221,13 @@ class CandidateSerializer(serializers.ModelSerializer):
         clear = validated_data.pop('clear_resume', False)
         if clear and 'resume' not in validated_data:
             validated_data['resume'] = None
-        old_opening = instance.opening_id
-        candidate = super().update(instance, validated_data)
-        if candidate.opening_id != old_opening:
-            candidate.filled_openings.clear()
-        return candidate
+        return super().update(instance, validated_data)
+
+
+class FillSerializer(serializers.Serializer):
+    candidate = serializers.IntegerField()
+    joining_date = serializers.DateField(required=False, allow_null=True)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=500, default='')
 
 
 class MoveSerializer(serializers.Serializer):

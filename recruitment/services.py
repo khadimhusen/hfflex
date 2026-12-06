@@ -53,19 +53,25 @@ def criteria_templates():
 # ---------------------------------------------------------------- pipeline
 
 @transaction.atomic
-def move_stage(candidate, to_stage, user, note='', rejection_reason='', joining_date=None):
-    """Move a candidate along the pipeline and write the log line."""
+def move_stage(candidate, to_stage, user, note='', rejection_reason='', joining_date=None, _via_filled_by=False):
+    """Move a candidate along the pipeline and write the log line.
+
+    Joining is not a plain move: the requirement's "Filled by" list is the record of who joined, so
+    candidates enter and leave the Joined stage only through fill_opening / unfill_opening."""
     from_stage = candidate.stage
     if to_stage == from_stage:
         raise ValidationError({'stage': 'The candidate is already in this stage.'})
-    if from_stage == 'joined' and not note.strip():
-        # Joining can be undone (it may have been marked by mistake), but the reason is kept in the history.
-        raise ValidationError({'note': 'Say why the joining is being reverted.'})
+    if not _via_filled_by:
+        if to_stage == 'joined':
+            raise ValidationError({'stage': 'Joining is recorded on the requirement: add the candidate to "Filled by".'})
+        if from_stage == 'joined':
+            raise ValidationError(
+                {'stage': 'This candidate has joined. Remove them from "Filled by" on the requirement first.'})
     if to_stage == 'rejected' and not rejection_reason.strip():
         raise ValidationError({'rejection_reason': 'Say why the candidate is being rejected.'})
     if to_stage == 'joined':
         if from_stage not in ('selected', 'offered'):
-            raise ValidationError({'stage': 'Only a selected or offered candidate can be marked as joined.'})
+            raise ValidationError({'candidate': 'Only a selected or offered candidate can be marked as joined.'})
         joining_date = joining_date or candidate.joining_date
         if not joining_date:
             raise ValidationError({'joining_date': 'Enter the joining date.'})
@@ -76,12 +82,35 @@ def move_stage(candidate, to_stage, user, note='', rejection_reason='', joining_
     candidate.stage = to_stage
     candidate.rejection_reason = rejection_reason.strip() if to_stage == 'rejected' else ''
     candidate.save()
-    if to_stage == 'joined':
-        candidate.opening.filled_by.add(candidate)
-    elif from_stage == 'joined':
-        candidate.opening.filled_by.remove(candidate)
     StageLog.objects.create(candidate=candidate, from_stage=from_stage, to_stage=to_stage,
                             note=note.strip(), changed_by=user)
+    return candidate
+
+
+@transaction.atomic
+def fill_opening(opening, candidate, user, joining_date=None, note=''):
+    """Record that a candidate joined for this requirement: adds them to "Filled by" and moves them to Joined."""
+    if candidate.opening_id != opening.pk:
+        raise ValidationError({'candidate': 'This candidate was not added to this requirement.'})
+    if candidate.stage == 'joined':
+        raise ValidationError({'candidate': f'{candidate.name} is already in "Filled by".'})
+    move_stage(candidate, 'joined', user, note=note or 'Added to Filled by', joining_date=joining_date,
+               _via_filled_by=True)
+    opening.filled_by.add(candidate)
+    return candidate
+
+
+@transaction.atomic
+def unfill_opening(opening, candidate, user, note=''):
+    """Take a candidate out of "Filled by" (e.g. it was added by mistake). They go back to Offered and the
+    reason is kept in their history."""
+    if not opening.filled_by.filter(pk=candidate.pk).exists():
+        raise ValidationError({'candidate': f'{candidate.name} is not in "Filled by".'})
+    if not note.strip():
+        raise ValidationError({'note': 'Say why they are being removed.'})
+    opening.filled_by.remove(candidate)
+    if candidate.stage == 'joined':
+        move_stage(candidate, 'offered', user, note=note, _via_filled_by=True)
     return candidate
 
 

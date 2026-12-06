@@ -10,8 +10,8 @@ from rest_framework.response import Response
 
 from . import services
 from .api_serializers import (
-    CancelSerializer, CandidateSerializer, FeedbackReadSerializer, FeedbackSubmitSerializer, InterviewSerializer,
-    JobOpeningSerializer, MoveSerializer, RescheduleSerializer,
+    CancelSerializer, CandidateSerializer, FeedbackReadSerializer, FeedbackSubmitSerializer, FillSerializer,
+    InterviewSerializer, JobOpeningSerializer, MoveSerializer, RescheduleSerializer,
 )
 from .exports import excel_filename, generate_candidates_xlsx
 from .filters import CandidateFilter, InterviewFilter, OpeningFilter
@@ -43,7 +43,7 @@ class JobOpeningViewSet(viewsets.ModelViewSet):
             'criteria', 'filled_by').annotate(
             candidate_count=Count('candidates', distinct=True),
             active_count=Count('candidates', filter=Q(candidates__stage__in=ACTIVE_STAGES), distinct=True),
-            joined_count=Count('candidates', filter=Q(candidates__stage='joined'), distinct=True),
+            joined_count=Count('filled_by', distinct=True),
         ).order_by('-opened_date', '-id')
 
     def perform_destroy(self, instance):
@@ -61,6 +61,33 @@ class JobOpeningViewSet(viewsets.ModelViewSet):
             raise ValidationError({'number': f'Type the requirement number ({opening.number}) to confirm.'})
         copy = services.clone_opening(opening, request.user)
         return Response(self.get_serializer(self.get_queryset().get(pk=copy.pk)).data, status=201)
+
+    def _filled_by_candidate(self, opening, data):
+        candidate = opening.candidates.filter(pk=data['candidate']).first()
+        if candidate is None:
+            raise ValidationError({'candidate': 'This candidate was not added to this requirement.'})
+        return candidate
+
+    @action(detail=True, methods=['post'])
+    def fill(self, request, pk=None):
+        """Record that a candidate joined: {candidate, joining_date, note?}. Adds them to "Filled by"."""
+        opening = self.get_object()
+        data = FillSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        services.fill_opening(opening, self._filled_by_candidate(opening, v), request.user,
+                              joining_date=v.get('joining_date'), note=v['note'])
+        return Response(self.get_serializer(self.get_queryset().get(pk=opening.pk)).data)
+
+    @action(detail=True, methods=['post'])
+    def unfill(self, request, pk=None):
+        """Take a candidate out of "Filled by": {candidate, note}. The reason is required."""
+        opening = self.get_object()
+        data = FillSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        services.unfill_opening(opening, self._filled_by_candidate(opening, v), request.user, note=v['note'])
+        return Response(self.get_serializer(self.get_queryset().get(pk=opening.pk)).data)
 
     @action(detail=False, methods=['get'], url_path='criteria-templates')
     def criteria_templates(self, request):
