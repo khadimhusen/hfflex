@@ -1,1 +1,0 @@
-import{Dt as e}from"./use-router-link-C2rrFOSi.js";import{V as t}from"./index-DrzzaDMe.js";var n=e=>e?.can_edit_attendance===!0;function r(){let r=e(!1);return t().then(e=>{r.value=n(e)}).catch(()=>{}),{canEdit:r}}export{r as t};
