@@ -32,9 +32,9 @@ class EditorConfigTests(DescriptionBase):
     def test_the_task_toolbar_is_registered_without_touching_settings_py(self):
         config = settings.CKEDITOR_5_CONFIGS['task_description']
         items = config['toolbar']['items']
-        for wanted in ('bold', 'italic', 'underline', 'bulletedList', 'numberedList', 'link', 'undo'):
+        for wanted in ('bold', 'italic', 'underline', 'bulletedList', 'numberedList', 'link', 'undo', 'insertTable'):
             self.assertIn(wanted, items)
-        for left_out in ('imageUpload', 'mediaEmbed', 'insertTable', 'fontColor'):            # things the cleaner would drop
+        for left_out in ('imageUpload', 'mediaEmbed', 'fontColor'):            # things the cleaner would drop
             self.assertNotIn(left_out, items)
 
     def test_the_form_fields_use_the_editor(self):

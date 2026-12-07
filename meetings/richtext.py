@@ -21,14 +21,19 @@ from .pdf_shaping import ShapedParagraph, needs_shaping
 ALLOWED_TAGS = {
     'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'br', 'p', 'div', 'ul', 'ol', 'li',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'a', 'font',
+    # tables (pasted from a page, or made with the editor's table button): structure only, no styling
+    'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
 }
+TABLE_CELLS = {'td', 'th'}
+SPAN = re.compile(r'[1-9]\d?')                 # colspan / rowspan: 1 to 99
 VOID_TAGS = {'br'}
 # Tags whose contents are dropped along with the tag.
 DROP_WITH_CONTENT = {'script', 'style', 'iframe', 'object', 'embed', 'template', 'noscript', 'textarea', 'title',
                      'head', 'svg', 'math', 'applet', 'frameset', 'select'}
 SAFE_LINK = re.compile(r'^(https?:|mailto:|tel:)', re.IGNORECASE)
 LOOKS_LIKE_HTML = re.compile(
-    r'<\s*/?\s*(p|div|br|b|strong|i|em|u|s|strike|del|ul|ol|li|h[1-6]|blockquote|pre|code|a|font)\b[^>]*>', re.IGNORECASE)
+    r'<\s*/?\s*(p|div|br|b|strong|i|em|u|s|strike|del|ul|ol|li|h[1-6]|blockquote|pre|code|a|font'
+    r'|table|caption|thead|tbody|tfoot|tr|th|td)\b[^>]*>', re.IGNORECASE)
 
 
 # A single typed line leaves the editor with no tags at all, only & < > and double spaces written as
@@ -66,6 +71,11 @@ class _Cleaner(HTMLParser):
         elif tag in VOID_TAGS:
             self.out.append(f'<{tag}>')
             return
+        elif tag in TABLE_CELLS:
+            # a cell may span columns or rows; every other attribute (class, style, width...) is dropped
+            spans = ''.join(f' {name}="{value}"' for name, value in attrs
+                            if name in ('colspan', 'rowspan') and SPAN.fullmatch((value or '').strip()))
+            self.out.append(f'<{tag}{spans}>')
         else:
             self.out.append(f'<{tag}>')
         self.open.append(tag)
@@ -150,6 +160,7 @@ class _Blocks(HTMLParser):
         self.kind = 'p'
         self.lists = []             # [kind, count] for each list we are inside
         self.bullet = None
+        self.cells = 0              # cells already started in the current table row
 
     def _flags(self):
         names = {'b': 'bold', 'i': 'italic', 'u': 'underline', 'strike': 'strike'}
@@ -175,6 +186,19 @@ class _Blocks(HTMLParser):
         self._reopen()
 
     def handle_starttag(self, tag, attrs):
+        if tag in ('table', 'tr', 'caption'):
+            self.flush()                          # a table becomes one paragraph per row
+            self.cells = 0
+            return
+        if tag in TABLE_CELLS:
+            if self.cells:
+                self.handle_data(' | ')
+            self.cells += 1
+            if tag == 'th':
+                self.inline.append('b')
+                self.state.append(('b', True))
+                self.cur.append('<b>')
+            return
         if tag in ('ul', 'ol'):
             self.flush()
             self.lists.append([tag, 0])
@@ -208,6 +232,18 @@ class _Blocks(HTMLParser):
             self.cur.append(f'<a href="{escape(href, quote=True)}" color="#1a56a8">' if href else '<font>')
 
     def handle_endtag(self, tag):
+        if tag in ('table', 'tr', 'caption'):
+            self.flush()
+            self.cells = 0
+            return
+        if tag == 'th':
+            if self.inline and self.inline[-1] == 'b':
+                self.inline.pop()
+                self.state.pop()
+                self.cur.append('</b>')
+            return
+        if tag == 'td':
+            return
         if tag in ('ul', 'ol'):
             self.flush()
             if self.lists:

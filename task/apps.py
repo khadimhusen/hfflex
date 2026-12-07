@@ -5,9 +5,10 @@ from django.apps import AppConfig
 TASK_EDITOR_CONFIG = {
     'toolbar': {
         'items': ['bold', 'italic', 'underline', 'strikethrough', '|',
-                  'bulletedList', 'numberedList', '|', 'link', 'blockQuote', '|', 'undo', 'redo'],
+                  'bulletedList', 'numberedList', '|', 'link', 'blockQuote', 'insertTable', '|', 'undo', 'redo'],
         'shouldNotGroupWhenFull': True,
     },
+    'table': {'contentToolbar': ['tableColumn', 'tableRow', 'mergeTableCells']},
     'language': 'en',
 }
 
