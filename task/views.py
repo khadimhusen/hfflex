@@ -11,7 +11,7 @@ from .models import Task, TaskMsg, Notification
 from django.contrib.auth.decorators import login_required
 from myproject.access import accessview
 from .filters import TaskFilter
-from . import date_change, lock, popup
+from . import close_request, date_change, lock, popup
 from .date_change import ASK_TEXT
 from datetime import datetime, timedelta
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
@@ -270,6 +270,16 @@ def requesttoclosetask(request, id=None):
             f'{request.user} requested to close task "{task.taskname}".'
         )
         messages.success(request, 'Close request sent to task creator.')
+    return HttpResponseRedirect(reverse('task:taskdetail', kwargs={'id': id}))
+
+
+@login_required(login_url='/login/')
+@require_POST
+def rejectclosetask(request, id):
+    """The creator turns down a request to close the task, saying what is not done (rules in close_request.py)."""
+    task = get_object_or_404(Task, id=id)
+    outcome = close_request.reject_close(task, request.user, request.POST.get('reason'))
+    getattr(messages, outcome.level)(request, outcome.text)
     return HttpResponseRedirect(reverse('task:taskdetail', kwargs={'id': id}))
 
 

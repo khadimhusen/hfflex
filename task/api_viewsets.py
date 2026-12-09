@@ -7,7 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from . import date_change, lock, popup
+from . import close_request, date_change, lock, popup
 from .api_serializers import (
     NotificationSerializer, RecurringTaskSerializer, TaskMsgSerializer, TaskSerializer, UserLookupSerializer,
 )
@@ -100,6 +100,16 @@ class TaskViewSet(viewsets.ModelViewSet):
             user=task.createdby, task=task,
             message=f'{request.user} requested to close task "{task.taskname}".',
         )
+        return Response(self.get_serializer(task).data)
+
+    @action(detail=True, methods=['post'], url_path='reject-close')
+    def reject_close(self, request, pk=None):
+        """The creator turns down a close request, saying what is not done (`reason`, required)."""
+        task = self.get_object()
+        outcome = close_request.reject_close(task, request.user, request.data.get('reason'))
+        if not outcome.ok:
+            return Response({'detail': outcome.text, 'code': outcome.code},
+                            status=403 if outcome.code == 'forbidden' else 400)
         return Response(self.get_serializer(task).data)
 
     @action(detail=True, methods=['get'], url_path='lock-state')
