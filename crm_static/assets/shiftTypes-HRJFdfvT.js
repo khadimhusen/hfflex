@@ -1,0 +1,1 @@
+import{G as e}from"./index-CDHn0sKj.js";import{S as t}from"./attendance-DuyJrDZ1.js";function n(){return e.get(`days/shift-types/`).then(({data:e})=>(t(e),e))}export{n as t};
