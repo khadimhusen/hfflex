@@ -230,7 +230,8 @@ def person(request):
         'previous': _month_text(*_next_month(year, month, -1)), 'following': _month_text(*_next_month(year, month, 1)),
         'this_month': _month_text(today.year, today.month), 'show': show, 'tab': tab, 'today': today,
         'show_choices': [('', 'All days')] + AttendanceDay.STATUSES + [('not_marked', 'Not marked')],
-        'usual_choices': [('', 'Not set (guess from punches)')] + shifts.CHOICES,
+        'usual_choices': [('', 'Not set (guess from punches)')] + shifts.choices(active_only=False),
+        'usual_text': shifts.names().get(worker.default_shift, worker.default_shift) if worker else '',
     }
     if worker:
         data = services.person_month(worker, year, month)
@@ -334,7 +335,7 @@ def roster(request):
         day = _date(request.GET.get('date'), today)
         search = (request.GET.get('q') or '').strip()
         rows = services.shifts_on(day)
-        counts = [(shift.key, sum(1 for r in rows if r['shift'] == shift.key)) for shift in shifts.SHIFTS]
+        counts = [(shift.key, sum(1 for r in rows if r['shift'] == shift.key)) for shift in shifts.load().shifts]
         counts.append(('No shift', sum(1 for r in rows if not r['shift'])))
         needle = search.lower()
         context.update({
@@ -348,8 +349,12 @@ def roster(request):
         entries = ShiftAssignment.objects.select_related('worker')
         if worker:
             entries = entries.filter(worker=worker)
+        names = shifts.names()
+        entries = list(entries[:500])
+        for entry in entries:
+            entry.shift_text = names.get(entry.shift, entry.shift)
         context.update({'worker': worker, 'workers': [(w.pk, person_label(w)) for w in people()],
-                        'entries': entries[:500]})
+                        'entries': entries})
     return render(request, 'attendance/shifts.html', context)
 
 

@@ -283,7 +283,7 @@ def assign_shift(workers, from_date, to_date, shift, user=None):
     """Give workers a shift from one date to another, both included. Entries it overlaps are cut
     back, split or removed so the new one stands (shift_conflicts says which). Days corrected by
     hand are left alone. Returns how many day rows changed."""
-    if shift not in shifts.BY_KEY:
+    if not shifts.load().has(shift, active_only=True):
         raise AttendanceError('Choose one of the shifts.')
     if to_date < from_date:
         raise AttendanceError('The to date must not be before the from date.')
@@ -318,7 +318,7 @@ def remove_assignment(entry):
 def set_usual_shift(worker, shift):
     """Set the shift a worker normally works (blank clears it) and work this month's days out again
     with it. Days of earlier months, and days corrected by hand, are left as they are."""
-    if shift and shift not in shifts.BY_KEY:
+    if shift and not shifts.load().has(shift, active_only=True):
         raise AttendanceError('Choose one of the shifts.', 'shift')
     worker.default_shift = shift
     worker.save(update_fields=['default_shift'])
@@ -326,13 +326,14 @@ def set_usual_shift(worker, shift):
     return rebuild_days(worker, today.replace(day=1), today)
 
 
-def session_day(first, shift_on):
-    """The working day a session belongs to: the day it started, except that someone on the 3rd
-    shift (0:00 to 8:00) who punches in shortly before midnight is working the day that follows."""
+def session_day(first, shift_on, catalogue=None):
+    """The working day a session belongs to: the day it started, except that someone on a shift that
+    starts just after midnight (the 3rd, 0:00 to 8:00) who punches in shortly before midnight is working
+    the day that follows."""
     if first.hour >= 20:
         tomorrow = first.date() + timedelta(days=1)
-        third = shifts.BY_KEY.get(shift_on(tomorrow))
-        if third and third.start_hour == 0:
+        early = (catalogue or shifts.load()).get(shift_on(tomorrow))
+        if early and early.start_hour < rules.EARLY_SHIFT_BEFORE_HOUR:
             return tomorrow
     return first.date()
 
@@ -342,10 +343,10 @@ def shift_for(started):
     return 'Day' if rules.DAY_SHIFT_FROM_HOUR <= started.hour < rules.DAY_SHIFT_UNTIL_HOUR else 'Night'
 
 
-def standard_minutes(shift):
+def standard_minutes(shift, catalogue):
     """Time beyond this counts as overtime: the shift's own length, or the plain
     standard day when the shift is only a guess (shift is '' then)."""
-    return shifts.scheduled_minutes(shift) or rules.STANDARD_DAY_MINUTES
+    return catalogue.minutes(shift) or rules.STANDARD_DAY_MINUTES
 
 
 ROLE_KEYS = ('in', 'out', 'break_on', 'break_off')           # what a person can set a punch to (besides 'other')
@@ -390,10 +391,12 @@ def assign_roles(session, overrides=None):
             'break_problem': problem, 'explicit_break': explicit_break}
 
 
-def summarise(session, shift='', overrides=None):
+def summarise(session, shift='', overrides=None, catalogue=None):
     """One session of punch times -> the fields of the day row.
     shift is the worker's own shift, when they have one; without it the shift is guessed.
-    overrides are the punches a person set to In / Out / Break On / Break Off by hand."""
+    overrides are the punches a person set to In / Out / Break On / Break Off by hand.
+    catalogue is the shift list (shifts.load()), passed in by whoever works out many days."""
+    catalogue = catalogue or shifts.load()
     found = assign_roles(session, overrides)
     first, last = found['in'], found['out']
     fields = {'shift': shift or (shift_for(first) if first else ''), 'in_time': first, 'out_time': last,
@@ -420,7 +423,7 @@ def summarise(session, shift='', overrides=None):
     elif pause > rules.LONG_BREAK_MINUTES:
         fields.update(status=AttendanceDay.REVIEW, remarks=f'Break of {pause // 60}:{pause % 60:02d}: check the punches')
     elif worked >= rules.FULL_DAY_MINUTES:
-        fields.update(status=AttendanceDay.PRESENT, overtime_minutes=max(0, worked - standard_minutes(shift)))
+        fields.update(status=AttendanceDay.PRESENT, overtime_minutes=max(0, worked - standard_minutes(shift, catalogue)))
     elif worked >= rules.HALF_DAY_MINUTES:
         fields['status'] = AttendanceDay.HALF
     else:
@@ -467,9 +470,10 @@ def rebuild_days(worker, date_from, date_to):
     window_end = datetime.combine(date_to + timedelta(days=2), time.min)
     times, overrides = calculation_punches(worker, window_start, window_end)
     shift_on = shift_lookup(worker, date_from, date_to)
+    catalogue = shifts.load()
     by_date = defaultdict(list)
     for session in _sessions(times, overrides):
-        day = session_day(session[0], shift_on)
+        day = session_day(session[0], shift_on, catalogue)
         if date_from <= day <= date_to:
             by_date[day].extend(session)
     existing = {row.date: row for row in AttendanceDay.objects.filter(worker=worker, date__gte=date_from,
@@ -479,7 +483,7 @@ def rebuild_days(worker, date_from, date_to):
         row = existing.get(day)
         if row is not None and row.is_manual:
             continue
-        fields = summarise(sorted(punches), shift_on(day), overrides)
+        fields = summarise(sorted(punches), shift_on(day), overrides, catalogue)
         if row is None:
             AttendanceDay.objects.create(worker=worker, date=day, **fields)
         else:
@@ -515,7 +519,7 @@ def set_day(worker, day, status, user, in_time=None, out_time=None, shift='', re
         raise AttendanceError('The out time must be after the in time.')
     worked = int((out_time - in_time).total_seconds() // 60) if in_time and out_time else 0
     shift = shift or shift_lookup(worker, day, day)(day)       # the day's own choice, else the worker's shift that week
-    overtime = max(0, worked - standard_minutes(shift)) if status == AttendanceDay.PRESENT else 0
+    overtime = max(0, worked - standard_minutes(shift, shifts.load())) if status == AttendanceDay.PRESENT else 0
     if not shift and in_time:
         shift = shift_for(in_time)
     row, _ = AttendanceDay.objects.update_or_create(worker=worker, date=day, defaults={
@@ -550,10 +554,10 @@ def clock_now():
     return datetime.now()
 
 
-def shift_end(row):
+def shift_end(row, catalogue=None):
     """When the shift of a day row is over: by the shift's own hours, or (when it has none, or the person
     came in after them) a shift's length after the in punch."""
-    shift = shifts.BY_KEY.get(row.shift)
+    shift = (catalogue or shifts.load()).get(row.shift)
     length = timedelta(minutes=shift.minutes) if shift else rules.UNKNOWN_SHIFT_LENGTH
     if shift:
         end = datetime.combine(row.date, time(shift.start_hour, shift.start_minute)) + length
@@ -562,19 +566,20 @@ def shift_end(row):
     return row.in_time + length
 
 
-def still_on_shift(row, now):
+def still_on_shift(row, now, catalogue=None):
     """A day made from punches that looks unfinished (Needs Review or Half Day) while its shift, plus the
     grace for the out punch to arrive, is not over. A day with no in punch, or set by hand, is not."""
     return (not row.is_manual and row.status in (AttendanceDay.REVIEW, AttendanceDay.HALF)
-            and row.in_time is not None and now < shift_end(row) + rules.SHIFT_END_GRACE)
+            and row.in_time is not None and now < shift_end(row, catalogue) + rules.SHIFT_END_GRACE)
 
 
 def show_working(rows, now=None):
     """Show the unfinished days of running shifts as Working. This only changes the rows in hand, never
     the database: when the shift is over the same row shows what it is."""
     now = now or clock_now()
+    catalogue = shifts.load()
     for row in rows:
-        if still_on_shift(row, now):
+        if still_on_shift(row, now, catalogue):
             row.status, row.remarks = AttendanceDay.WORKING, ''
     return rows
 
@@ -626,11 +631,12 @@ def punches_by_session_day(worker, date_from, date_to):
     times, overrides = calculation_punches(worker, window_start, window_end)
     starts = [session[0] for session in _sessions(times, overrides)]
     shift_on = shift_lookup(worker, date_from, date_to)
+    catalogue = shifts.load()
     by_day, current = defaultdict(list), -1
     for punch in punches:
         while current + 1 < len(starts) and starts[current + 1] <= punch.punched_at:
             current += 1
-        day = session_day(starts[current], shift_on) if current >= 0 else None
+        day = session_day(starts[current], shift_on, catalogue) if current >= 0 else None
         if day and date_from <= day <= date_to:
             by_day[day].append(punch)
     return by_day
@@ -649,7 +655,7 @@ def classify_punches(punches):
     groups = defaultdict(list)
     for punch in punches:
         groups[('w', punch.worker_id) if punch.worker_id else ('c', punch.emp_code)].append(punch)
-    result = {}
+    result, catalogue = {}, shifts.load()
     for (kind, key), items in groups.items():
         lo = min(p.punched_at for p in items) - timedelta(days=1)
         hi = max(p.punched_at for p in items) + timedelta(days=1)
@@ -663,7 +669,7 @@ def classify_punches(punches):
         for session in _sessions(times, overrides):
             roles.update(assign_roles(session, overrides)['roles'])
             guess = shift_for(session[0]) if kind == 'w' and overrides.get(session[0]) != 'out' else ''   # an Out with no In: unknown
-            shift = shift_on(session_day(session[0], shift_on)) or guess
+            shift = shift_on(session_day(session[0], shift_on, catalogue)) or guess
             shift_of.update({when: shift for when in session})
             spans.append((session[0], shift))
         for punch in items:

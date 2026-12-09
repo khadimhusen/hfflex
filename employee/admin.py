@@ -5,6 +5,8 @@ from django.contrib.auth.models import User
 from django.shortcuts import render, redirect
 from django.urls import path
 
+from attendance import shifts
+
 from .models import ViewName, Access, Worker, ViewAccess, Profile, Salary, Department
 from .forms import CopyDepartmentForm
 
@@ -15,7 +17,18 @@ class SalaryAdmin(admin.TabularInline):
     model = Salary
 
 
+class WorkerAdminForm(forms.ModelForm):
+    """The usual shift is picked from the shift table, read when the form is drawn."""
+    default_shift = forms.ChoiceField(required=False, label='Default shift',
+                                      choices=lambda: [('', '---------')] + shifts.choices(active_only=False))
+
+    class Meta:
+        model = Worker
+        fields = '__all__'
+
+
 class WorkerAdmin(admin.ModelAdmin):
+    form = WorkerAdminForm
     list_display  = ('worker_name', 'emp_code', 'default_shift', 'is_active', 'date_of_join', 'date_of_releave')
     search_fields = ['worker_name', 'emp_code', 'is_active']
     list_filter   = ['default_shift', 'date_of_join', 'date_of_releave']

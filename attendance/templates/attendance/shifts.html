@@ -82,7 +82,7 @@
                         <td>{{ e.worker.worker_name }}</td>
                         <td>{{ e.from_date|date:'d/m/Y' }}</td>
                         <td>{{ e.to_date|date:'d/m/Y' }}</td>
-                        <td>{{ e.get_shift_display }}</td>
+                        <td>{{ e.shift_text }}</td>
                         <td>
                             {% if request.user|can_edit_attendance %}<form method="post" action="{% url 'attendance:shift_remove' e.pk %}">
                                 {% csrf_token %}

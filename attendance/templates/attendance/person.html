@@ -49,7 +49,7 @@
                     &middot; Overtime {{ data.overtime_minutes|hours|default:'0:00' }}
                     &middot; Paid days {{ data.paid_days }}
                 </div>
-                {% if not request.user|can_edit_attendance %}<span class="small">Usual shift: {{ worker.get_default_shift_display|default:'Not set' }}</span>{% else %}
+                {% if not request.user|can_edit_attendance %}<span class="small">Usual shift: {{ usual_text|default:'Not set' }}</span>{% else %}
                 <form method="post" action="{% url 'attendance:person_shift' %}" class="form-inline">
                     {% csrf_token %}
                     <input type="hidden" name="worker" value="{{ worker.pk }}">

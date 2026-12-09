@@ -10,7 +10,6 @@ from employee.models import Worker
 from . import shifts
 from .models import AttendanceDay
 
-SHIFT_CHOICES = [('', 'Not set')] + shifts.CHOICES
 DATE = {'type': 'date'}
 
 
@@ -58,7 +57,8 @@ class DateTimeLocal(forms.DateTimeInput):
 class DayForm(_Bootstrap, forms.Form):
     """A person's decision for one worker's day."""
     status = forms.ChoiceField(choices=AttendanceDay.MANUAL_STATUSES)
-    shift = forms.ChoiceField(choices=[('', "The worker's own shift")] + shifts.CHOICES, required=False)
+    shift = forms.ChoiceField(choices=lambda: [('', "The worker's own shift")] + shifts.choices(active_only=False),
+                              required=False)
     in_time = forms.DateTimeField(label='In', required=False, widget=DateTimeLocal(),
                                   input_formats=['%Y-%m-%dT%H:%M', '%Y-%m-%dT%H:%M:%S'])
     out_time = forms.DateTimeField(label='Out (the next day for a night shift)', required=False, widget=DateTimeLocal(),
@@ -88,7 +88,7 @@ class ShiftForm(_Bootstrap, forms.Form):
                             help_text='Hold Ctrl to choose several, Shift for a block.')
     from_date = forms.DateField(label='From (this day included)', widget=forms.DateInput(attrs=DATE, format='%Y-%m-%d'))
     to_date = forms.DateField(label='To (this day included)', widget=forms.DateInput(attrs=DATE, format='%Y-%m-%d'))
-    shift = forms.ChoiceField(choices=[('', 'Choose a shift')] + shifts.CHOICES)
+    shift = forms.ChoiceField(choices=lambda: [('', 'Choose a shift')] + shifts.choices())
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

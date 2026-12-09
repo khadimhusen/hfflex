@@ -1,12 +1,47 @@
 from django.contrib.auth.models import User
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from employee.models import Worker
 
-from . import shifts
-
 
 ROLES = [('in', 'In'), ('out', 'Out'), ('break_on', 'Break On'), ('break_off', 'Break Off'), ('other', 'Undefined')]
+
+
+class ShiftType(models.Model):
+    """A shift the factory runs: when it starts and how long it is. Managed in the admin; the code is what
+    every day and entry stores, so it cannot be renamed, and a shift that has been used is switched off
+    (not in use) instead of deleted."""
+    code = models.CharField(max_length=10, unique=True, help_text='Short name kept on every day and entry that uses '
+                                                                   'this shift, e.g. Mid. It cannot be changed later.')
+    label = models.CharField(max_length=30, blank=True, help_text='What people read. Leave blank to use the code.')
+    start_time = models.TimeField(help_text='When the shift starts, e.g. 12:00.')
+    minutes = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(30), MaxValueValidator(24 * 60)],
+        help_text='How long the shift is, in minutes (8 hours = 480). Time worked beyond it counts as overtime.')
+    is_active = models.BooleanField('in use', default=True,
+                                    help_text='Switched off, it is no longer offered but old days keep it.')
+    sort_order = models.PositiveSmallIntegerField(default=100, help_text='Where it comes in lists: small numbers first.')
+
+    class Meta:
+        ordering = ['sort_order', 'start_time', 'code']
+
+    def __str__(self):
+        return f'{self.label or self.code} ({self.times_text()})'
+
+    def save(self, *args, **kwargs):
+        self.label = self.label or self.code
+        super().save(*args, **kwargs)
+
+    def times_text(self):
+        end = (self.start_time.hour * 60 + self.start_time.minute + self.minutes) % (24 * 60)
+        return f'{self.start_time:%H:%M}\u2013{end // 60:02d}:{end % 60:02d}'
+
+    def is_used(self):
+        """Whether any day, entry or worker's usual shift carries this code."""
+        return (AttendanceDay.objects.filter(shift=self.code).exists()
+                or ShiftAssignment.objects.filter(shift=self.code).exists()
+                or Worker.objects.filter(default_shift=self.code).exists())
 
 
 class PunchLog(models.Model):
@@ -47,7 +82,7 @@ class ShiftAssignment(models.Model):
     worker = models.ForeignKey(Worker, on_delete=models.CASCADE, related_name='shift_assignments')
     from_date = models.DateField()
     to_date = models.DateField()
-    shift = models.CharField(max_length=10, choices=shifts.CHOICES)
+    shift = models.CharField(max_length=10)                          # a ShiftType code
     edited = models.DateTimeField(auto_now=True)
     edited_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
 
@@ -73,12 +108,11 @@ class AttendanceDay(models.Model):
         (WEEKLY_OFF, 'Weekly Off'), (HOLIDAY, 'Holiday'), (REVIEW, 'Needs Review'),
     ]
     STATUSES = MANUAL_STATUSES + [(WORKING, 'Working')]
-    SHIFTS = shifts.CHOICES
 
     worker = models.ForeignKey(Worker, on_delete=models.PROTECT, related_name='attendance_days')
     date = models.DateField()
     status = models.CharField(max_length=12, choices=STATUSES)
-    shift = models.CharField(max_length=10, choices=SHIFTS, blank=True)
+    shift = models.CharField(max_length=10, blank=True)               # a ShiftType code
     in_time = models.DateTimeField(null=True, blank=True)
     out_time = models.DateTimeField(null=True, blank=True)       # the next day for a night shift
     worked_minutes = models.PositiveIntegerField(default=0)       # first to last punch, less the break

@@ -197,7 +197,7 @@ def roster_report(day, search=''):
         else:
             why = 'Not set'
         body.append([r['worker'].emp_code or '', r['worker'].worker_name, r['shift'] or '-', why])
-    counts = [(shift.key, sum(1 for r in rows if r['shift'] == shift.key)) for shift in shifts.SHIFTS]
+    counts = [(shift.key, sum(1 for r in rows if r['shift'] == shift.key)) for shift in shifts.load().shifts]
     counts.append(('No shift', sum(1 for r in rows if not r['shift'])))
     return {
         'title': f'Shift Roster - {day.strftime("%A")}, {_date(day)}', 'filename': f'shift_roster_{day.isoformat()}.pdf',
@@ -212,8 +212,9 @@ def assignments_report(worker=None):
     entries = ShiftAssignment.objects.select_related('worker')
     if worker:
         entries = entries.filter(worker=worker)
+    names = shifts.names()
     body = [[e.worker.emp_code or '', e.worker.worker_name, _date(e.from_date), _date(e.to_date),
-             e.get_shift_display()] for e in entries]
+             names.get(e.shift, e.shift)] for e in entries]
     return {
         'title': 'Shift Assignments' + (f' - {worker.worker_name}' if worker else ''), 'filename': 'shift_assignments.pdf',
         'lines': [f'{len(body)} entr{"y" if len(body) == 1 else "ies"}, newest first.'],

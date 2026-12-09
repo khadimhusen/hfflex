@@ -19,6 +19,7 @@ from attendance import rules, services, shifts
 from attendance.models import AttendanceDay, PunchLog, ShiftAssignment
 from employee.models import Worker
 
+SHIFT_TABLE = None                           # the shift list, read when the command starts
 DEVICE = 'DEMO'
 REMARK = 'Demo:'
 def monday_of(day):
@@ -88,6 +89,8 @@ class Command(BaseCommand):
     # ---- adding -----------------------------------------------------------------
 
     def fill(self, days, rng):
+        global SHIFT_TABLE
+        SHIFT_TABLE = shifts.load()
         now = datetime.now().replace(microsecond=0)
         today = now.date()
         first_day = today - timedelta(days=days)
@@ -177,7 +180,7 @@ class Command(BaseCommand):
             # punch late in the evening belongs to that next day, so a night sample is not theirs.
             first = datetime.combine(day, time(pattern[0][0], pattern[0][1]))
             candidates = [key for key in candidates
-                          if services.session_day(first, services.shift_lookup(by_pk[key[0]], day, day)) == day]
+                          if services.session_day(first, services.shift_lookup(by_pk[key[0]], day, day), SHIFT_TABLE) == day]
             if not candidates:
                 continue
             key = rng.choice(candidates)
@@ -221,7 +224,7 @@ class Command(BaseCommand):
         key = who['shift']
         if key == 'rotating':                     # the shift given for that week
             key = rotation_shift(who, monday_of(day))
-        scheduled = shifts.BY_KEY[key]
+        scheduled = SHIFT_TABLE.get(key)
         length = timedelta(minutes=scheduled.minutes)
         came = datetime.combine(day, time(scheduled.start_hour, scheduled.start_minute)) \
             + timedelta(minutes=int(rng.gauss(0, 7)))

@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 from employee.models import Worker
 
-from . import actions, pdfs, services
+from . import actions, pdfs, services, shifts
 from .actions import MAX_ROWS
 from .api_serializers import (
     AttendanceDaySerializer, DayWriteSerializer, PunchCreateSerializer, PunchLogSerializer, hours_text,
@@ -291,6 +291,14 @@ class AttendanceDayViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mix
         workers = Worker.objects.filter(Q(is_active=True) | Q(attendance_days__isnull=False)).distinct()             .order_by('worker_name')
         return Response([{'id': w.pk, 'name': w.worker_name, 'emp_code': w.emp_code or '', 'is_active': w.is_active,
                           'default_shift': w.default_shift} for w in workers])
+
+    @action(detail=False, methods=['get'], url_path='shift-types')
+    def shift_types(self, request):
+        """The shifts, for the screens' dropdowns and names: every one, with whether it is still in use."""
+        catalogue = shifts.load()
+        return Response([{'code': s.key, 'label': s.label, 'text': shifts.text(s), 'minutes': s.minutes,
+                          'start': f'{s.start_hour:02d}:{s.start_minute:02d}', 'active': s.active}
+                         for s in catalogue.shifts])
 
     @action(detail=False, methods=['get'], url_path='shifts-on')
     def shifts_on(self, request):

@@ -26,5 +26,9 @@ DAY_SHIFT_UNTIL_HOUR = 16
 SHIFT_END_GRACE = timedelta(hours=1)
 UNKNOWN_SHIFT_LENGTH = timedelta(hours=12)   # how long a shift is taken to be when the day has none
 
+# Someone who punches in during the last hours before midnight for a shift that starts before this
+# hour is working the day that follows (a 3rd shift that starts at 00:00).
+EARLY_SHIFT_BEFORE_HOUR = 4
+
 # Punches this close to the previous one (a double tap on the reader) are the same punch.
 DOUBLE_TAP = timedelta(minutes=2)

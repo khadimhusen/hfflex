@@ -20,16 +20,18 @@ def at(day, hour, minute=0):
 
 class ShiftTableTests(TestCase):
     def test_the_shifts_and_their_times(self):
-        times = {s.key: (shifts.times_text(s), s.minutes) for s in shifts.SHIFTS}
+        catalogue = shifts.load()
+        times = {s.key: (shifts.times_text(s), s.minutes) for s in catalogue.shifts}
         self.assertEqual(times, {
             'Day': ('08:00–20:00', 720), 'Night': ('20:00–08:00', 720),
             '1st': ('08:00–16:00', 480), '2nd': ('16:00–00:00', 480), '3rd': ('00:00–08:00', 480),
             'General': ('09:00–18:00', 540), 'Mid': ('12:00–20:00', 480)})
-        self.assertEqual([key for key, _ in shifts.CHOICES], ['Day', 'Night', '1st', '2nd', '3rd', 'General', 'Mid'])
+        self.assertEqual([key for key, _ in catalogue.choices()], ['Day', 'Night', '1st', '2nd', '3rd', 'General', 'Mid'])
 
     def test_scheduled_minutes_of_an_unknown_name_is_none(self):
-        self.assertIsNone(shifts.scheduled_minutes(''))
-        self.assertIsNone(shifts.scheduled_minutes('Graveyard'))
+        catalogue = shifts.load()
+        self.assertIsNone(catalogue.minutes(''))
+        self.assertIsNone(catalogue.minutes('Graveyard'))
 
 
 class ShiftBase(TestCase):

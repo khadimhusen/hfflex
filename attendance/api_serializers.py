@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from employee.models import Worker
 
-from . import services
+from . import services, shifts
 from .models import AttendanceDay, PunchLog
 
 
@@ -93,5 +93,10 @@ class DayWriteSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=AttendanceDay.MANUAL_STATUSES)
     in_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
     out_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
-    shift = serializers.ChoiceField(choices=AttendanceDay.SHIFTS, required=False, allow_blank=True, default='')
+    shift = serializers.CharField(max_length=10, required=False, allow_blank=True, default='')
     remarks = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+
+    def validate_shift(self, value):
+        if value and not shifts.load().has(value):
+            raise serializers.ValidationError('Choose one of the shifts.')
+        return value
