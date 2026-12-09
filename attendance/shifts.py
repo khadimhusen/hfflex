@@ -13,6 +13,7 @@ SHIFTS = [
     Shift('2nd', '2nd', 16, 0, 8 * 60),
     Shift('3rd', '3rd', 0, 0, 8 * 60),
     Shift('General', 'General', 9, 0, 9 * 60),
+    Shift('Mid', 'Mid', 12, 0, 8 * 60),
 ]
 BY_KEY = {shift.key: shift for shift in SHIFTS}
 

@@ -1,4 +1,4 @@
-"""The six shifts, a worker's own shift, and what overtime is measured against."""
+"""The shifts, a worker's own shift, and what overtime is measured against."""
 import datetime
 
 from django.contrib.auth.models import User
@@ -19,13 +19,13 @@ def at(day, hour, minute=0):
 
 
 class ShiftTableTests(TestCase):
-    def test_the_six_shifts_and_their_times(self):
+    def test_the_shifts_and_their_times(self):
         times = {s.key: (shifts.times_text(s), s.minutes) for s in shifts.SHIFTS}
         self.assertEqual(times, {
             'Day': ('08:00–20:00', 720), 'Night': ('20:00–08:00', 720),
             '1st': ('08:00–16:00', 480), '2nd': ('16:00–00:00', 480), '3rd': ('00:00–08:00', 480),
-            'General': ('09:00–18:00', 540)})
-        self.assertEqual([key for key, _ in shifts.CHOICES], ['Day', 'Night', '1st', '2nd', '3rd', 'General'])
+            'General': ('09:00–18:00', 540), 'Mid': ('12:00–20:00', 480)})
+        self.assertEqual([key for key, _ in shifts.CHOICES], ['Day', 'Night', '1st', '2nd', '3rd', 'General', 'Mid'])
 
     def test_scheduled_minutes_of_an_unknown_name_is_none(self):
         self.assertIsNone(shifts.scheduled_minutes(''))
@@ -68,6 +68,16 @@ class ShiftFromThePunchesTests(ShiftBase):
         self.on('Day')
         row = self.punch((8, 0), (20, 30))
         self.assertEqual((row.shift, row.worked_minutes, row.overtime_minutes), ('Day', 750, 30))
+
+    def test_the_mid_shift_is_noon_to_eight_and_eight_hours_long(self):
+        self.on('Mid')
+        row = self.punch((12, 0), (20, 10))
+        self.assertEqual((row.shift, row.worked_minutes, row.overtime_minutes), ('Mid', 490, 10))
+
+    def test_the_mid_shift_can_be_given_for_a_range_and_is_running_until_eight(self):
+        services.assign_shift([self.worker], D, D, 'Mid', self.staff)
+        self.punch((12, 5))
+        self.assertEqual(services.shift_end(AttendanceDay.objects.get(worker=self.worker, date=D)), at(D, 20))
 
     def test_a_first_shift_is_eight_hours(self):
         self.on('1st')
